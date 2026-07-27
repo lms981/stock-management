@@ -1,8 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
+import os
+
+load_dotenv(dotenv_path="backend/.env")
+
 from database import engine, Base
 from routers import portfolio
-
+...
 # Create tables
 Base.metadata.create_all(bind=engine)
 ...
