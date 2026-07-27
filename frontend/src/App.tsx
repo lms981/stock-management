@@ -14,8 +14,8 @@ function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // 백엔드 API 호출
-    axios.get('http://localhost:8000/api/v1/toss/sync/account')
+    // 백엔드 API 호출 경로 수정
+    axios.get('http://localhost:8000/api/v1/toss/toss/sync')
       .then(response => {
         setAccount(response.data);
         setLoading(false);
@@ -32,11 +32,9 @@ function App() {
       {loading ? (
         <p>로딩 중...</p>
       ) : account ? (
-        <div className="border p-4 rounded shadow-md mb-8">
-          <p>계좌번호: {account.accountNumber}</p>
-          <p>원화 잔고: {account.cashBalanceKrw.toLocaleString()} KRW</p>
-          <p>달러 잔고: {account.cashBalanceUsd.toLocaleString()} USD</p>
-        </div>
+        <pre className="bg-gray-100 p-4 rounded text-sm">
+          {JSON.stringify(account, null, 2)}
+        </pre>
       ) : (
         <p>데이터를 불러올 수 없습니다.</p>
       )}

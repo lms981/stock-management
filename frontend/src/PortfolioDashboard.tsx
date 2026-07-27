@@ -8,7 +8,8 @@ const PortfolioDashboard: React.FC = () => {
   const handleSync = async () => {
     setLoading(true);
     try {
-      const response = await axios.get('http://localhost:8081/api/v1/portfolio/toss/sync');
+      // 백엔드 라우팅 구조에 맞는 정확한 엔드포인트
+      const response = await axios.get('http://localhost:8000/api/v1/toss/toss/sync');
       setData(response.data);
     } catch (error) {
       console.error("Failed to sync", error);
