@@ -18,6 +18,6 @@ def create_stock_item(stock_item: schemas.StockItemBase, db: Session = Depends(g
 def get_portfolio(db: Session = Depends(get_db)):
     return services.portfolio_service.get_portfolio(db)
 
-@router.get("/toss/sync")
+@router.get("/sync")
 async def sync_toss_portfolio():
     return await services.portfolio_service.sync_toss_portfolio()

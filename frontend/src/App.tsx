@@ -1,46 +1,43 @@
-import { useEffect, useState } from 'react';
-import axios from 'axios';
-import PortfolioManager from './PortfolioManager'; // 추가
+import { useState } from 'react';
+import Sidebar from './components/Sidebar';
+import PortfolioDashboard from './PortfolioDashboard';
 
-interface AccountInfo {
-  status: string;
-  accountNumber: string;
-  cashBalanceKrw: number;
-  cashBalanceUsd: number;
-}
-
-function App() {
-  const [account, setAccount] = useState<AccountInfo | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // 백엔드 API 호출 경로 수정
-    axios.get('http://localhost:8000/api/v1/toss/toss/sync')
-      .then(response => {
-        setAccount(response.data);
-        setLoading(false);
-      })
-      .catch(error => {
-        console.error("Error fetching account:", error);
-        setLoading(false);
-      });
-  }, []);
+const App = () => {
+  const [activeView, setActiveView] = useState('Dashboard');
 
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-bold mb-4">토스증권 포트폴리오</h1>
-      {loading ? (
-        <p>로딩 중...</p>
-      ) : account ? (
-        <pre className="bg-gray-100 p-4 rounded text-sm">
-          {JSON.stringify(account, null, 2)}
-        </pre>
-      ) : (
-        <p>데이터를 불러올 수 없습니다.</p>
-      )}
-      <PortfolioManager />
+    <div className="flex bg-gray-50 text-gray-900 min-h-screen">
+      <Sidebar activeView={activeView} setActiveView={setActiveView} />
+
+      {/* Main Content */}
+      <main className="flex-1 p-8 overflow-y-auto">
+        {activeView === 'Dashboard' && (
+          <>
+            <header className="mb-8">
+              <h2 className="text-4xl font-extrabold tracking-tight text-gray-900">Dashboard</h2>
+              <p className="text-gray-600 mt-2">Welcome to your overview.</p>
+            </header>
+            <div className="text-gray-600">Dashboard content (To be implemented)</div>
+          </>
+        )}
+
+        {activeView === 'My Stocks' && (
+            <div className="p-8">
+                <h2 className="text-3xl font-bold mb-6 text-gray-900">My Stocks</h2>
+                <PortfolioDashboard />
+            </div>
+        )}
+
+        {activeView === 'Analytics' && (
+            <div className="p-8 text-gray-600">Analytics View (To be implemented)</div>
+        )}
+        {activeView === 'Settings' && (
+            <div className="p-8 text-gray-600">Settings View (To be implemented)</div>
+        )}
+      </main>
     </div>
   );
-}
+
+};
 
 export default App;
