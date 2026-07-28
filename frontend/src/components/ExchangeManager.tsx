@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Wallet, ArrowLeftRight, RefreshCw } from 'lucide-react';
+import { Wallet, ArrowLeftRight, RefreshCw, Trash2, X, Check } from 'lucide-react';
 import {
+  deleteExchangeHistory,
   executeExchange,
   getExchangeBalance,
   getExchangeHistory,
@@ -46,6 +47,8 @@ const ExchangeManager: React.FC = () => {
   const [cashUsdInput, setCashUsdInput] = useState('');
   const [savingCash, setSavingCash] = useState(false);
   const [syncingCash, setSyncingCash] = useState(false);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const fromCurrency: Currency = direction === 'KRW_TO_USD' ? 'KRW' : 'USD';
   const toCurrency: Currency = direction === 'KRW_TO_USD' ? 'USD' : 'KRW';
@@ -141,6 +144,20 @@ const ExchangeManager: React.FC = () => {
       setError(extractErrorMessage(err, '현금 잔액 저장에 실패했습니다.'));
     } finally {
       setSavingCash(false);
+    }
+  };
+
+  const handleDeleteHistory = async (id: number) => {
+    setError(null);
+    setDeletingId(id);
+    try {
+      await deleteExchangeHistory(id);
+      setConfirmingDeleteId(null);
+      await fetchAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, '환전 기록 삭제에 실패했습니다.'));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -314,7 +331,8 @@ const ExchangeManager: React.FC = () => {
       )}
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-6">환전 기록</h3>
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">환전 기록</h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-6">삭제해도 KRW/USD 잔액은 자동으로 되돌아가지 않습니다. 필요하면 위 "보유 현금 설정"에서 직접 조정해주세요.</p>
 
         {loading && <div className="p-8 text-gray-500 dark:text-gray-400 text-sm">불러오는 중...</div>}
 
@@ -332,6 +350,7 @@ const ExchangeManager: React.FC = () => {
                   <th className="px-4 py-3">보낸 금액</th>
                   <th className="px-4 py-3">받은 금액</th>
                   <th className="px-4 py-3">적용 환율</th>
+                  <th className="px-4 py-3"></th>
                 </tr>
               </thead>
               <tbody>
@@ -344,6 +363,36 @@ const ExchangeManager: React.FC = () => {
                     <td className="px-4 py-4">{formatByCurrency(h.from_amount, h.from_currency)}</td>
                     <td className="px-4 py-4">{formatByCurrency(h.to_amount, h.to_currency)}</td>
                     <td className="px-4 py-4">{h.exchange_rate.toLocaleString()}</td>
+                    <td className="px-4 py-4 text-right">
+                      {confirmingDeleteId === h.id ? (
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-xs text-gray-400 dark:text-gray-500 mr-1">삭제할까요?</span>
+                          <button
+                            onClick={() => handleDeleteHistory(h.id)}
+                            disabled={deletingId === h.id}
+                            title="삭제 확인"
+                            className="p-1 rounded-md bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900 transition disabled:opacity-50"
+                          >
+                            <Check size={14} />
+                          </button>
+                          <button
+                            onClick={() => setConfirmingDeleteId(null)}
+                            title="취소"
+                            className="p-1 rounded-md bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmingDeleteId(h.id)}
+                          title="환전 기록 삭제"
+                          className="p-1 rounded-md text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

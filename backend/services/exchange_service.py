@@ -65,6 +65,22 @@ def get_user_balance(db: Session, user_id: int = 1) -> models.User:
     return _get_or_create_user(db, user_id)
 
 
+# 환전 기록 삭제 - 기록만 지우고 잔액은 자동으로 되돌리지 않음
+# (잔액은 이후 "현금 잔액 설정"이나 "토스에서 현금 가져오기"로 덮어써졌을 수 있어서,
+#  옛 기록 기준으로 자동 역산하면 오히려 최신 잔액을 어긋나게 만들 수 있음)
+def delete_exchange_history(db: Session, user_id: int, history_id: int) -> None:
+    history = (
+        db.query(models.ExchangeHistory)
+        .filter(models.ExchangeHistory.id == history_id, models.ExchangeHistory.user_id == user_id)
+        .first()
+    )
+    if not history:
+        raise HTTPException(status_code=404, detail="환전 기록을 찾을 수 없습니다.")
+
+    db.delete(history)
+    db.commit()
+
+
 # 보유 중인 실제 현금을 직접 입력/수정 (환전을 거치지 않고 잔액을 그대로 설정)
 def set_cash_balance(db: Session, payload: schemas.CashBalanceUpdate, user_id: int = 1) -> models.User:
     user = _get_or_create_user(db, user_id)

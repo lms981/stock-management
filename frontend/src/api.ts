@@ -194,6 +194,9 @@ export const syncCashFromToss = () =>
 export const getExchangeHistory = () =>
   axios.get<ExchangeHistoryEntry[]>(`${API_BASE}/exchange/history`).then(res => res.data);
 
+export const deleteExchangeHistory = (id: number) =>
+  axios.delete(`${API_BASE}/exchange/history/${id}`);
+
 export const executeExchange = (payload: ExchangeRequestInput) =>
   axios.post<ExchangeExecuteResult>(`${API_BASE}/exchange/execute`, payload).then(res => res.data);
 

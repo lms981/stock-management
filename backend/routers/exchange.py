@@ -17,6 +17,10 @@ def execute_exchange(exchange_data: schemas.ExchangeRequest, db: Session = Depen
 def read_exchange_history(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     return exchange_service.get_exchange_history(db, user_id=current_user.id)
 
+@router.delete("/history/{history_id}", status_code=204)
+def delete_exchange_history(history_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    exchange_service.delete_exchange_history(db, user_id=current_user.id, history_id=history_id)
+
 @router.get("/balance", response_model=schemas.UserBalanceResponse)
 def read_balance(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     return exchange_service.get_user_balance(db, user_id=current_user.id)

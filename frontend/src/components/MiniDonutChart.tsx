@@ -117,11 +117,11 @@ const MiniDonutChart: React.FC<Props> = ({ data, currency = 'KRW', maxSlices = 6
             </span>
           </div>
         ))}
-        {hovered && (
-          <p className="pt-1 text-xs text-gray-400 dark:text-gray-500">
-            {formatAmount(arcs.find(a => a.key === hovered)!.amount, currency)}
-          </p>
-        )}
+        {/* 항상 같은 자리를 차지하도록 두고 보이기만 토글 - 안 그러면 호버할 때마다
+            레이아웃 높이가 바뀌면서 도넛 위에서 마우스 움직일 때 들썩거려 보임 */}
+        <p className={`pt-1 text-xs text-gray-400 dark:text-gray-500 ${hovered ? 'opacity-100' : 'opacity-0'}`}>
+          {hovered ? formatAmount(arcs.find(a => a.key === hovered)!.amount, currency) : ' '}
+        </p>
       </div>
     </div>
   );
