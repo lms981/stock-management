@@ -1,0 +1,334 @@
+import axios from 'axios';
+
+// 배포 환경에서는 빌드 시점에 VITE_API_BASE_URL로 백엔드 주소를 주입 (docker-compose.yml 참고)
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+
+const TOKEN_STORAGE_KEY = 'access_token';
+
+export const getToken = () => localStorage.getItem(TOKEN_STORAGE_KEY);
+export const setToken = (token: string) => localStorage.setItem(TOKEN_STORAGE_KEY, token);
+export const clearToken = () => localStorage.removeItem(TOKEN_STORAGE_KEY);
+
+// 모든 요청에 로그인 토큰을 자동으로 붙이고, 401이면 토큰을 지워서 로그인 화면으로 돌아가게 한다
+axios.interceptors.request.use(config => {
+  const token = getToken();
+  if (token) {
+    config.headers = config.headers ?? {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+axios.interceptors.response.use(
+  res => res,
+  err => {
+    if (axios.isAxiosError(err) && err.response?.status === 401) {
+      clearToken();
+      window.dispatchEvent(new Event('auth:unauthorized'));
+    }
+    return Promise.reject(err);
+  }
+);
+
+export interface LoginInput {
+  username: string;
+  password: string;
+}
+
+export interface TokenResult {
+  access_token: string;
+  token_type: string;
+}
+
+export interface UserProfile {
+  id: number;
+  username: string;
+  email: string;
+  hasTossCredentials: boolean;
+}
+
+export interface TossCredentialsInput {
+  toss_client_id: string;
+  toss_api_key: string;
+}
+
+export const login = (payload: LoginInput) =>
+  axios.post<TokenResult>(`${API_BASE}/auth/login`, payload).then(res => res.data);
+
+export const getMe = () => axios.get<UserProfile>(`${API_BASE}/auth/me`).then(res => res.data);
+
+export const updateTossCredentials = (payload: TossCredentialsInput) =>
+  axios.put<UserProfile>(`${API_BASE}/auth/toss-credentials`, payload).then(res => res.data);
+
+export const clearTossCredentials = () =>
+  axios.delete<UserProfile>(`${API_BASE}/auth/toss-credentials`).then(res => res.data);
+
+export interface AssetSummary {
+  id: number;
+  symbol: string;
+  name: string;
+  quantity: number;
+  averagePurchasePrice: number;
+  lastPrice: number;
+  totalPurchaseAmount: number;
+  totalEvaluationAmount: number;
+  totalProfitLoss: number;
+  profitRate: number;
+  currency: string;
+  source: 'MANUAL' | 'TOSS' | 'MIXED';
+  purchaseAmountKrw: number;
+  evaluationAmountKrw: number;
+  profitLossKrw: number;
+  assetType: 'STOCK' | 'ETF' | 'UNKNOWN';
+  sector: string | null;
+  benchmarkIndex: string | null;
+  strategyTags: string[];
+  classificationSource: 'API' | 'MANUAL';
+}
+
+export interface ClassificationUpdateInput {
+  assetType?: 'STOCK' | 'ETF' | 'UNKNOWN';
+  sector?: string | null;
+  benchmarkIndex?: string | null;
+  strategyTags?: string[];
+}
+
+export interface ClassificationResult {
+  symbol: string;
+  assetType: string;
+  sector: string | null;
+  benchmarkIndex: string | null;
+  strategyTags: string[];
+  source: string;
+}
+
+export interface ManualAssetInput {
+  symbol: string;
+  name: string;
+  quantity: number;
+  averagePurchasePrice: number;
+  lastPrice?: number;
+  currency?: string;
+}
+
+export interface ManualAssetDeleteResult {
+  status: string;
+  message: string;
+  asset: AssetSummary | null;
+}
+
+export const getAssets = () =>
+  axios.get<AssetSummary[]>(`${API_BASE}/portfolio/assets`).then(res => res.data);
+
+export const addManualAsset = (payload: ManualAssetInput) =>
+  axios.post<AssetSummary>(`${API_BASE}/portfolio/manual`, payload).then(res => res.data);
+
+export const reduceManualAsset = (symbol: string, quantity: number) =>
+  axios
+    .delete<ManualAssetDeleteResult>(`${API_BASE}/portfolio/manual/${encodeURIComponent(symbol)}`, {
+      params: { quantity },
+    })
+    .then(res => res.data);
+
+export const syncTossPortfolio = () =>
+  axios.get(`${API_BASE}/portfolio/sync`).then(res => res.data);
+
+export const updateClassification = (symbol: string, payload: ClassificationUpdateInput) =>
+  axios
+    .put<ClassificationResult>(`${API_BASE}/portfolio/classification/${encodeURIComponent(symbol)}`, payload)
+    .then(res => res.data);
+
+export type Currency = 'KRW' | 'USD';
+
+export interface ExchangeRequestInput {
+  from_currency: Currency;
+  to_currency: Currency;
+  from_amount: number;
+  to_amount: number;
+  exchange_rate: number;
+}
+
+export interface ExchangeHistoryEntry {
+  id: number;
+  from_currency: Currency;
+  to_currency: Currency;
+  from_amount: number;
+  to_amount: number;
+  exchange_rate: number;
+  created_at: string;
+}
+
+export interface UserBalance {
+  krw_balance: number;
+  usd_balance: number;
+  total_krw_deposit: number;
+  total_krw_withdraw: number;
+}
+
+export interface ExchangeExecuteResult {
+  user: UserBalance;
+  history: ExchangeHistoryEntry;
+}
+
+export interface CashBalanceUpdateInput {
+  krw_balance?: number;
+  usd_balance?: number;
+}
+
+export interface ExchangeRateInfo {
+  base: Currency;
+  quote: Currency;
+  rate: number;
+  fetchedAt: string;
+}
+
+export const getExchangeBalance = () =>
+  axios.get<UserBalance>(`${API_BASE}/exchange/balance`).then(res => res.data);
+
+export const updateCashBalance = (payload: CashBalanceUpdateInput) =>
+  axios.put<UserBalance>(`${API_BASE}/exchange/balance`, payload).then(res => res.data);
+
+export const syncCashFromToss = () =>
+  axios.post<UserBalance>(`${API_BASE}/exchange/sync-cash`).then(res => res.data);
+
+export const getExchangeHistory = () =>
+  axios.get<ExchangeHistoryEntry[]>(`${API_BASE}/exchange/history`).then(res => res.data);
+
+export const executeExchange = (payload: ExchangeRequestInput) =>
+  axios.post<ExchangeExecuteResult>(`${API_BASE}/exchange/execute`, payload).then(res => res.data);
+
+export const getUsdKrwRate = () =>
+  axios.get<ExchangeRateInfo>(`${API_BASE}/exchange/rate`).then(res => res.data);
+
+export interface Candle {
+  timestamp: string;
+  openPrice: string;
+  highPrice: string;
+  lowPrice: string;
+  closePrice: string;
+  volume: string;
+  currency: string;
+}
+
+export interface CandleResponse {
+  candles: Candle[];
+  nextBefore: string | null;
+}
+
+export const getCandles = (symbol: string, interval: '1m' | '1d' = '1d', count = 60) =>
+  axios
+    .get<CandleResponse>(`${API_BASE}/toss/candles/${encodeURIComponent(symbol)}`, {
+      params: { interval, count },
+    })
+    .then(res => res.data);
+
+// ⚠️ 실제 매수/매도를 실행하는 민감한 API입니다. 호출 전 반드시 값을 다시 확인하세요.
+export interface OrderCreateInput {
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  orderType: 'LIMIT' | 'MARKET';
+  quantity?: string;
+  orderAmount?: string;
+  price?: string;
+  timeInForce?: 'DAY' | 'CLS';
+  clientOrderId?: string;
+  confirmHighValueOrder?: boolean;
+}
+
+export interface OrderResult {
+  orderId: string;
+  clientOrderId: string | null;
+}
+
+export const placeOrder = (payload: OrderCreateInput) =>
+  axios.post<OrderResult>(`${API_BASE}/toss/orders`, payload).then(res => res.data);
+
+export type OrderStatus =
+  | 'PENDING'
+  | 'PENDING_CANCEL'
+  | 'PENDING_REPLACE'
+  | 'PARTIAL_FILLED'
+  | 'FILLED'
+  | 'CANCELED'
+  | 'REJECTED'
+  | 'CANCEL_REJECTED'
+  | 'REPLACE_REJECTED'
+  | 'REPLACED';
+
+export interface OrderExecution {
+  filledQuantity: string;
+  averageFilledPrice: string | null;
+  filledAmount: string | null;
+  commission: string | null;
+  tax: string | null;
+  filledAt: string | null;
+  settlementDate: string | null;
+}
+
+export interface OrderHistoryEntry {
+  orderId: string;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  orderType: 'LIMIT' | 'MARKET';
+  timeInForce: 'DAY' | 'CLS' | 'OPG';
+  status: OrderStatus;
+  price: string | null;
+  quantity: string;
+  orderAmount: string | null;
+  currency: string;
+  orderedAt: string;
+  canceledAt: string | null;
+  execution: OrderExecution;
+}
+
+export interface OrderHistoryResponse {
+  orders: OrderHistoryEntry[];
+  nextCursor: string | null;
+  hasNext: boolean;
+}
+
+export const getOrders = (symbol?: string, limit = 20) =>
+  axios
+    .get<OrderHistoryResponse>(`${API_BASE}/toss/orders`, { params: { symbol, limit } })
+    .then(res => res.data);
+
+export interface DividendEntry {
+  symbol: string;
+  date: string;
+  recordDate: string;
+  paymentDate: string;
+  declarationDate: string;
+  adjDividend: number;
+  dividend: number;
+  yield: number;
+  frequency: string;
+}
+
+export interface DividendsResponse {
+  available: boolean;
+  reason?: 'NO_API_KEY' | 'PREMIUM_REQUIRED' | 'UNAVAILABLE';
+  dividends: DividendEntry[];
+}
+
+export const getDividends = (symbol: string) =>
+  axios.get<DividendsResponse>(`${API_BASE}/portfolio/dividends/${encodeURIComponent(symbol)}`).then(res => res.data);
+
+export interface EarningsEntry {
+  symbol: string;
+  date: string;
+  epsActual: number | null;
+  epsEstimated: number | null;
+  revenueActual: number | null;
+  revenueEstimated: number | null;
+  lastUpdated: string;
+}
+
+export interface EarningsResponse {
+  available: boolean;
+  reason?: 'NO_API_KEY' | 'PREMIUM_REQUIRED' | 'UNAVAILABLE';
+  next: EarningsEntry | null;
+  history: EarningsEntry[];
+}
+
+export const getEarnings = (symbol: string) =>
+  axios.get<EarningsResponse>(`${API_BASE}/portfolio/earnings/${encodeURIComponent(symbol)}`).then(res => res.data);

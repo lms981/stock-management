@@ -55,8 +55,27 @@ class User(Base):
     # 원화 전용 입출금 누적액
     total_krw_deposit = Column(Float, default=0.0)   # 원화 총 입금액
     total_krw_withdraw = Column(Float, default=0.0)  # 원화 총 출금액
-    
+
+    # 인증 (현재는 mock 로그인 - 추후 Keycloak 연동 시 password_hash는 미사용으로 전환 예정)
+    password_hash = Column(String, nullable=True)
+
+    # 사용자별 토스 API 키 (Fernet으로 암호화되어 저장됨, security.py의 encrypt_value/decrypt_value 사용)
+    toss_client_id_encrypted = Column(String, nullable=True)
+    toss_api_key_encrypted = Column(String, nullable=True)
+
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+class SymbolClassification(Base):
+    __tablename__ = "symbol_classifications"
+
+    symbol = Column(String, primary_key=True, index=True)
+    asset_type = Column(String, default="UNKNOWN")       # STOCK, ETF, UNKNOWN
+    sector = Column(String, nullable=True)
+    benchmark_index = Column(String, nullable=True)      # 예: S&P 500, 나스닥 100
+    strategy_tags = Column(String, nullable=True)        # 콤마로 구분된 태그, 예: "커버드콜,배당"
+    source = Column(String, default="API")               # API, MANUAL (수동 수정 시 API로 덮어쓰지 않음)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
 
 class ExchangeHistory(Base):
     __tablename__ = "exchange_histories"

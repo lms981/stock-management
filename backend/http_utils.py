@@ -10,9 +10,14 @@ async def send_request(
     headers: Optional[Dict[str, str]] = None,
     params: Optional[Dict[str, Any]] = None,
     data: Optional[Dict[str, Any]] = None,
+    json_body: Optional[Dict[str, Any]] = None,
     timeout: float = 5.0
 ) -> Dict[str, Any]:
-    """공통 HTTP 요청 처리 함수 (httpx 안전 처리 포함)"""
+    """공통 HTTP 요청 처리 함수 (httpx 안전 처리 포함)
+
+    data: application/x-www-form-urlencoded 로 전송 (예: OAuth 토큰 발급)
+    json_body: application/json 으로 전송 (예: 대부분의 REST API 바디)
+    """
     async with httpx.AsyncClient() as client:
         try:
             response = await client.request(
@@ -21,6 +26,7 @@ async def send_request(
                 headers=headers,
                 params=params,
                 data=data,
+                json=json_body,
                 timeout=timeout
             )
             response.raise_for_status()

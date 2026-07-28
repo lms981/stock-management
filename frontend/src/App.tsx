@@ -1,43 +1,98 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import Sidebar from './components/Sidebar';
 import PortfolioDashboard from './PortfolioDashboard';
+import AssetManager from './components/AssetManager';
+import ExchangeManager from './components/ExchangeManager';
+import Dashboard from './components/Dashboard';
+import Login from './components/Login';
+import SettingsPage from './components/SettingsPage';
+import { useTheme } from './theme';
+import { clearToken, getMe, getToken } from './api';
+
+const VIEWS: Record<string, { title: string; subtitle: string }> = {
+  Dashboard: { title: 'Dashboard', subtitle: '전체 자산 현황과 포트폴리오 구성을 한눈에 확인하세요.' },
+  'My Stocks': { title: 'My Stocks', subtitle: '토스 연동 종목과 수동 등록 자산을 함께 관리하세요.' },
+  Exchange: { title: 'Exchange', subtitle: '원화/달러 환전 내역을 기록하고 잔액을 추적하세요.' },
+  Analytics: { title: 'Analytics', subtitle: '준비 중입니다.' },
+  Settings: { title: 'Settings', subtitle: '계정 및 토스 API 연동을 관리하세요.' },
+};
+
+const PageHeader = ({ title, subtitle }: { title: string; subtitle: string }) => (
+  <header className="mb-8">
+    <h2 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-gray-100">{title}</h2>
+    <p className="text-gray-500 dark:text-gray-400 mt-1.5 text-sm">{subtitle}</p>
+  </header>
+);
+
+const ComingSoon = () => (
+  <div className="bg-white dark:bg-gray-900 p-12 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm text-center text-gray-400 dark:text-gray-500">
+    준비 중인 화면입니다.
+  </div>
+);
 
 const App = () => {
   const [activeView, setActiveView] = useState('Dashboard');
+  const { theme, toggleTheme } = useTheme();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      setAuthChecked(true);
+      return;
+    }
+    getMe()
+      .then(() => setIsAuthenticated(true))
+      .catch(() => clearToken())
+      .finally(() => setAuthChecked(true));
+  }, []);
+
+  useEffect(() => {
+    const handleUnauthorized = () => setIsAuthenticated(false);
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+  }, []);
+
+  const handleLogout = () => {
+    clearToken();
+    setIsAuthenticated(false);
+  };
+
+  const meta = VIEWS[activeView];
+
+  const content: Record<string, ReactNode> = {
+    Dashboard: <Dashboard />,
+    'My Stocks': (
+      <div className="space-y-8">
+        <AssetManager />
+        <PortfolioDashboard />
+      </div>
+    ),
+    Exchange: <ExchangeManager />,
+    Analytics: <ComingSoon />,
+    Settings: <SettingsPage />,
+  };
+
+  if (!authChecked) {
+    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950" />;
+  }
+
+  if (!isAuthenticated) {
+    return <Login onLoginSuccess={() => setIsAuthenticated(true)} />;
+  }
 
   return (
-    <div className="flex bg-gray-50 text-gray-900 min-h-screen">
-      <Sidebar activeView={activeView} setActiveView={setActiveView} />
+    <div className="flex bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 min-h-screen">
+      <Sidebar activeView={activeView} setActiveView={setActiveView} theme={theme} toggleTheme={toggleTheme} onLogout={handleLogout} />
 
-      {/* Main Content */}
-      <main className="flex-1 p-8 overflow-y-auto">
-        {activeView === 'Dashboard' && (
-          <>
-            <header className="mb-8">
-              <h2 className="text-4xl font-extrabold tracking-tight text-gray-900">Dashboard</h2>
-              <p className="text-gray-600 mt-2">Welcome to your overview.</p>
-            </header>
-            <div className="text-gray-600">Dashboard content (To be implemented)</div>
-          </>
-        )}
-
-        {activeView === 'My Stocks' && (
-            <div className="p-8">
-                <h2 className="text-3xl font-bold mb-6 text-gray-900">My Stocks</h2>
-                <PortfolioDashboard />
-            </div>
-        )}
-
-        {activeView === 'Analytics' && (
-            <div className="p-8 text-gray-600">Analytics View (To be implemented)</div>
-        )}
-        {activeView === 'Settings' && (
-            <div className="p-8 text-gray-600">Settings View (To be implemented)</div>
-        )}
+      <main className="flex-1 min-w-0 p-8 overflow-y-auto">
+        <PageHeader title={meta.title} subtitle={meta.subtitle} />
+        {content[activeView]}
       </main>
     </div>
   );
-
 };
 
 export default App;

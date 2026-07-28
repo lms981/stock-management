@@ -5,3 +5,6 @@ psycopg2-binary
 pydantic
 python-dotenv
 httpx
+cryptography
+pyjwt
+bcrypt

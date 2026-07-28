@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
@@ -27,3 +27,27 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+# models.py의 컬럼이 추가됐지만 기존 테이블에는 아직 반영되지 않은 경우를 위한
+# 최소한의 마이그레이션 (alembic 없이 컬럼 누락만 보정, 컬럼 삭제/변경은 하지 않음)
+def run_startup_migrations():
+    insp = inspect(engine)
+    if "users" not in insp.get_table_names():
+        return
+
+    existing_columns = {col["name"] for col in insp.get_columns("users")}
+    missing_columns = {
+        "krw_balance": "FLOAT DEFAULT 0.0",
+        "usd_balance": "FLOAT DEFAULT 0.0",
+        "total_krw_deposit": "FLOAT DEFAULT 0.0",
+        "total_krw_withdraw": "FLOAT DEFAULT 0.0",
+        "password_hash": "VARCHAR",
+        "toss_client_id_encrypted": "VARCHAR",
+        "toss_api_key_encrypted": "VARCHAR",
+    }
+
+    with engine.begin() as conn:
+        for column, ddl_type in missing_columns.items():
+            if column not in existing_columns:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {column} {ddl_type}"))

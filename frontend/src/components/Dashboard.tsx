@@ -1,0 +1,211 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Wallet, TrendingUp, TrendingDown, PieChart, Banknote, ArrowLeftRight } from 'lucide-react';
+import {
+  getAssets,
+  getExchangeBalance,
+  getExchangeHistory,
+  getUsdKrwRate,
+  type AssetSummary,
+  type UserBalance,
+  type ExchangeRateInfo,
+  type ExchangeHistoryEntry,
+} from '../api';
+import PortfolioChart from './PortfolioChart';
+import MiniDonutChart from './MiniDonutChart';
+
+const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.round(Math.abs(value)).toLocaleString()}`;
+const formatUSD = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+const StatTile: React.FC<{
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  tone?: 'default' | 'up' | 'down';
+  muted?: boolean;
+}> = ({ label, value, icon, tone = 'default', muted = false }) => {
+  const toneClass =
+    tone === 'up' ? 'text-red-500 dark:text-red-400' : tone === 'down' ? 'text-blue-500 dark:text-blue-400' : 'text-gray-900 dark:text-gray-100';
+
+  return (
+    <div className={`bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm flex items-start justify-between ${muted ? 'opacity-60' : ''}`}>
+      <div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">{label}</p>
+        <p className={`text-2xl font-semibold tracking-tight ${muted ? 'text-gray-400 dark:text-gray-500' : toneClass}`}>{value}</p>
+      </div>
+      <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+        {icon}
+      </div>
+    </div>
+  );
+};
+
+const Dashboard: React.FC = () => {
+  const [assets, setAssets] = useState<AssetSummary[]>([]);
+  const [balance, setBalance] = useState<UserBalance | null>(null);
+  const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
+  const [history, setHistory] = useState<ExchangeHistoryEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    Promise.all([getAssets(), getExchangeBalance(), getUsdKrwRate(), getExchangeHistory()])
+      .then(([a, b, r, h]) => {
+        setAssets(a);
+        setBalance(b);
+        setRate(r);
+        setHistory(h);
+      })
+      .catch(() => setError('자산 데이터를 불러오지 못했습니다.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const summary = useMemo(() => {
+    const stocksEvaluation = assets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0);
+    const usdKrwRate = rate?.rate ?? 0;
+    const cashKrw = balance ? balance.krw_balance + balance.usd_balance * usdKrwRate : 0;
+    const totalAssets = stocksEvaluation + cashKrw;
+
+    // "환전한 만큼만 투자로 본다": 원화→달러 환전 시점의 평균 환율을 매입원가로 삼아
+    // 종목 손익(달러)과 환차익(원화)을 분리 계산한다. 반대방향(달러→원화) 환전은 원금에서 차감.
+    let krwToUsdSpent = 0;
+    let usdAcquired = 0;
+    let usdSpentBack = 0;
+    let krwReceivedBack = 0;
+    for (const h of history) {
+      if (h.from_currency === 'KRW' && h.to_currency === 'USD') {
+        krwToUsdSpent += h.from_amount;
+        usdAcquired += h.to_amount;
+      } else if (h.from_currency === 'USD' && h.to_currency === 'KRW') {
+        usdSpentBack += h.from_amount;
+        krwReceivedBack += h.to_amount;
+      }
+    }
+    const netUsdPrincipal = usdAcquired - usdSpentBack;
+    const netKrwPrincipal = krwToUsdSpent - krwReceivedBack;
+    const avgAcquisitionRate = netUsdPrincipal > 0 ? netKrwPrincipal / netUsdPrincipal : 0;
+    const hasExchangeBasis = netUsdPrincipal > 0 && netKrwPrincipal > 0;
+
+    const usdEvaluation = assets.filter(a => a.currency === 'USD').reduce((sum, a) => sum + a.totalEvaluationAmount, 0);
+    const currentUsdTotal = usdEvaluation + (balance?.usd_balance ?? 0);
+
+    const stockProfitUsd = hasExchangeBasis ? currentUsdTotal - netUsdPrincipal : 0;
+    const profitRateUsd = hasExchangeBasis ? (stockProfitUsd / netUsdPrincipal) * 100 : 0;
+
+    const fxGainKrw = hasExchangeBasis ? netUsdPrincipal * (usdKrwRate - avgAcquisitionRate) : 0;
+    const stockGainKrw = hasExchangeBasis ? stockProfitUsd * usdKrwRate : 0;
+    const totalProfitKrw = fxGainKrw + stockGainKrw;
+    const totalProfitRateKrw = hasExchangeBasis ? (totalProfitKrw / netKrwPrincipal) * 100 : 0;
+
+    return {
+      cashKrw,
+      totalAssets,
+      hasExchangeBasis,
+      avgAcquisitionRate,
+      stockProfitUsd,
+      profitRateUsd,
+      fxGainKrw,
+      totalProfitKrw,
+      totalProfitRateKrw,
+    };
+  }, [assets, balance, rate, history]);
+
+  const chartData = useMemo(
+    () =>
+      assets.map(a => ({
+        key: `${a.id}`,
+        label: `${a.name} (${a.symbol})`,
+        amount: a.evaluationAmountKrw,
+      })),
+    [assets]
+  );
+
+  return (
+    <div className="space-y-6">
+      {loading && <div className="p-8 text-gray-500 dark:text-gray-400 text-sm">불러오는 중...</div>}
+      {error && <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-sm">{error}</div>}
+
+      {!loading && !error && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <StatTile label="총 자산 (주식 + 현금)" value={formatKRW(summary.totalAssets)} icon={<Wallet size={18} />} />
+            <StatTile label="보유 현금" value={formatKRW(summary.cashKrw)} icon={<Banknote size={18} />} />
+          </div>
+
+          <div>
+            <div className="flex items-baseline gap-2 mb-3">
+              <h3 className="text-sm font-semibold text-gray-500 dark:text-gray-400">투자 성과</h3>
+              <span className="text-xs text-gray-400 dark:text-gray-500">
+                {summary.hasExchangeBasis
+                  ? `환전 평균환율 ₩${summary.avgAcquisitionRate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준`
+                  : '원화→달러 환전 기록이 없습니다 (Exchange 탭에서 기록해주세요)'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+              <StatTile
+                label="평가손익 (KRW)"
+                value={formatKRW(summary.totalProfitKrw)}
+                icon={summary.totalProfitKrw >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                tone={summary.totalProfitKrw >= 0 ? 'up' : 'down'}
+                muted={!summary.hasExchangeBasis}
+              />
+              <StatTile
+                label="수익률 (KRW)"
+                value={`${summary.totalProfitRateKrw >= 0 ? '+' : ''}${summary.totalProfitRateKrw.toFixed(2)}%`}
+                icon={summary.totalProfitRateKrw >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                tone={summary.totalProfitRateKrw >= 0 ? 'up' : 'down'}
+                muted={!summary.hasExchangeBasis}
+              />
+              <StatTile
+                label="평가손익 (USD)"
+                value={formatUSD(summary.stockProfitUsd)}
+                icon={summary.stockProfitUsd >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                tone={summary.stockProfitUsd >= 0 ? 'up' : 'down'}
+                muted={!summary.hasExchangeBasis}
+              />
+              <StatTile
+                label="수익률 (USD)"
+                value={`${summary.profitRateUsd >= 0 ? '+' : ''}${summary.profitRateUsd.toFixed(2)}%`}
+                icon={summary.profitRateUsd >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                tone={summary.profitRateUsd >= 0 ? 'up' : 'down'}
+                muted={!summary.hasExchangeBasis}
+              />
+              <StatTile
+                label="환차익"
+                value={formatKRW(summary.fxGainKrw)}
+                icon={<ArrowLeftRight size={18} />}
+                tone={summary.fxGainKrw >= 0 ? 'up' : 'down'}
+                muted={!summary.hasExchangeBasis}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div className="xl:col-span-2 bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-2">
+                  <PieChart size={18} className="text-blue-600 dark:text-blue-400" />
+                  <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">포트폴리오 구성</h3>
+                </div>
+                {rate && (
+                  <span className="text-xs text-gray-400 dark:text-gray-500">
+                    1 USD = ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준으로 환산
+                  </span>
+                )}
+              </div>
+              <PortfolioChart data={chartData} currency="KRW" />
+            </div>
+
+            <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-6">상위 비중</h3>
+              <MiniDonutChart data={chartData} currency="KRW" maxSlices={5} />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default Dashboard;

@@ -1,1 +1,18 @@
 DATABASE_URL=postgresql://user:password@localhost/stock_db
+
+# 종목 분류(ETF 여부/섹터/기초지수/전략 태그) 자동 조회용 - https://site.financialmodelingprep.com 에서 무료 API 키 발급 (이메일 가입, 카드 불필요)
+# 설정하지 않으면 종목 분류는 자동으로 조회되지 않고 "UNKNOWN"으로 표시되며, 수동 태그 지정은 계속 가능합니다.
+FMP_API_KEY=
+
+# 사용자별 토스 API 키 암호화 저장용 (Fernet 대칭키). 아래 명령으로 생성:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# 이 키를 분실/변경하면 이미 암호화 저장된 토스 키를 복호화할 수 없게 되니 안전하게 백업하세요.
+ENCRYPTION_KEY=
+
+# JWT 서명용 비밀키 (나중에 Keycloak 연동 시 이 로컬 발급 방식 대신 Keycloak의 공개키로 검증하도록 교체 예정)
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+JWT_SECRET_KEY=
+
+# Mock 로그인 계정 (Keycloak 연동 전까지 사용)
+MOCK_LOGIN_USERNAME=
+MOCK_LOGIN_PASSWORD=

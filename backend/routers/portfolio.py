@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from typing import List
 from database import get_db
-import schemas, services
+import schemas, services, models
 
-from services import db_portfolio_service
+from services import db_portfolio_service, classification_service, market_data_service, auth_service
 
 router = APIRouter()
 
@@ -22,39 +22,71 @@ def get_portfolio(db: Session = Depends(get_db)):
 
 # 🌟 POST 또는 GET 중 요청하시는 방식에 맞춰 연결
 @router.get("/sync")  # 또는 @router.post("/sync")
-async def sync_toss_data(db: Session = Depends(get_db)):
+async def sync_toss_data(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     # ⚠️ 여기서 다른 조회 함수가 아니라 'db_sync_toss_portfolio'를 확실하게 호출해야 합니다!
-    result = await db_portfolio_service.db_sync_toss_portfolio(db=db, user_id=1)
+    manager = auth_service.get_user_toss_manager(current_user)
+    result = await db_portfolio_service.db_sync_toss_portfolio(db=db, user_id=current_user.id, manager=manager)
     return result
 
 @router.get("/db_sync_toss_portfolio")
-async def ad_toss_portfolio(db: Session = Depends(get_db)):
-    return await db_portfolio_service.db_sync_toss_portfolio(db)
+async def ad_toss_portfolio(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    return await db_portfolio_service.db_sync_toss_portfolio(db, user_id=current_user.id, manager=manager)
 
 # 수동 자산 등록
-@router.post("/manual")
-def add_manual_asset(asset_data: schemas.ManualAssetCreate, db: Session = Depends(get_db)):
-    return db_portfolio_service.create_manual_asset(db, asset_data, user_id=1)
+@router.post("/manual", response_model=schemas.AssetSummaryResponse)
+async def add_manual_asset(asset_data: schemas.ManualAssetCreate, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return await db_portfolio_service.create_manual_asset(db, asset_data, user_id=current_user.id)
 
 # 자산 목록 조회
-@router.get("/assets")
-def read_assets(db: Session = Depends(get_db)):
-    return db_portfolio_service.get_user_assets(db, user_id=1)
+@router.get("/assets", response_model=List[schemas.AssetSummaryResponse])
+async def read_assets(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return await db_portfolio_service.get_user_assets(db, user_id=current_user.id)
 
-@router.delete("/manual/{symbol}")
-def remove_manual_asset(symbol: str, quantity: float, db: Session = Depends(get_db)):
+@router.delete("/manual/{symbol}", response_model=schemas.ManualAssetDeleteResponse)
+async def remove_manual_asset(symbol: str, quantity: float = Query(..., gt=0), db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     """
     수동 등록했던 자산 수량을 차감하거나 삭제합니다.
     """
-    return db_portfolio_service.reduce_manual_asset(
-        db=db, 
-        user_id=1, 
-        symbol=symbol, 
+    return await db_portfolio_service.reduce_manual_asset(
+        db=db,
+        user_id=current_user.id,
+        symbol=symbol,
         reduce_qty=quantity
     )
 
 @router.get("/test")
 def test(db:Session = Depends(get_db)):
     return db_portfolio_service.test(db)
+
+# 종목 분류 수동 수정 (ETF 여부 / 섹터 / 기초지수 / 전략 태그를 직접 지정)
+@router.put("/classification/{symbol}")
+def update_classification(symbol: str, payload: schemas.ClassificationUpdate, db: Session = Depends(get_db)):
+    result = classification_service.set_manual_classification(
+        db=db,
+        symbol=symbol,
+        asset_type=payload.assetType,
+        sector=payload.sector,
+        benchmark_index=payload.benchmarkIndex,
+        strategy_tags=payload.strategyTags,
+    )
+    return {
+        "symbol": result.symbol,
+        "assetType": result.asset_type,
+        "sector": result.sector,
+        "benchmarkIndex": result.benchmark_index,
+        "strategyTags": classification_service._str_to_tags(result.strategy_tags),
+        "source": result.source,
+    }
+
+# 배당(분배금) 내역 - ETF는 FMP 무료 플랜에서 제공하지 않아 available=false로 응답
+@router.get("/dividends/{symbol}")
+async def read_dividends(symbol: str):
+    return await market_data_service.get_dividends(symbol)
+
+# 실적 발표 이력 + 다가오는 실적 발표일
+@router.get("/earnings/{symbol}")
+async def read_earnings(symbol: str):
+    return await market_data_service.get_earnings(symbol)
 
 

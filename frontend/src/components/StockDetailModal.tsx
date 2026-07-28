@@ -1,0 +1,359 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { X, AlertTriangle } from 'lucide-react';
+import { getCandles, getOrders, placeOrder, type AssetSummary, type Candle, type OrderHistoryEntry, type OrderStatus } from '../api';
+import CandleChart from './CandleChart';
+import StockFundamentals from './StockFundamentals';
+
+interface Props {
+  asset: AssetSummary;
+  onClose: () => void;
+}
+
+const extractErrorMessage = (err: unknown, fallback: string) => {
+  if (axios.isAxiosError(err)) {
+    const detail = err.response?.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  }
+  return fallback;
+};
+
+const inputClass =
+  'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
+
+type OrderMode = 'quantity' | 'amount';
+
+const STATUS_LABELS: Record<OrderStatus, string> = {
+  PENDING: '체결 대기',
+  PENDING_CANCEL: '취소 대기',
+  PENDING_REPLACE: '정정 대기',
+  PARTIAL_FILLED: '부분 체결',
+  FILLED: '체결 완료',
+  CANCELED: '취소됨',
+  REJECTED: '거부됨',
+  CANCEL_REJECTED: '취소 거부',
+  REPLACE_REJECTED: '정정 거부',
+  REPLACED: '정정됨',
+};
+
+const STATUS_STYLES: Record<string, string> = {
+  FILLED: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
+  PARTIAL_FILLED: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
+  PENDING: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400',
+  PENDING_CANCEL: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400',
+  PENDING_REPLACE: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400',
+  CANCELED: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400',
+  REJECTED: 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400',
+  CANCEL_REJECTED: 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400',
+  REPLACE_REJECTED: 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400',
+  REPLACED: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400',
+};
+
+const StockDetailModal: React.FC<Props> = ({ asset, onClose }) => {
+  const [interval, setInterval] = useState<'1d' | '1m'>('1d');
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+
+  const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
+  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('LIMIT');
+  const [orderMode, setOrderMode] = useState<OrderMode>('quantity');
+  const [quantity, setQuantity] = useState('');
+  const [amount, setAmount] = useState('');
+  const [price, setPrice] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [orderResult, setOrderResult] = useState<{ orderId: string } | null>(null);
+
+  const [orders, setOrders] = useState<OrderHistoryEntry[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+
+  const isUsAmountEligible = asset.currency === 'USD' && orderType === 'MARKET';
+
+  const fetchOrders = () => {
+    setOrdersLoading(true);
+    setOrdersError(null);
+    getOrders(asset.symbol, 20)
+      .then(res => setOrders(res.orders))
+      .catch(() => setOrdersError('주문 내역을 불러오지 못했습니다.'))
+      .finally(() => setOrdersLoading(false));
+  };
+
+  useEffect(() => {
+    setChartLoading(true);
+    setChartError(null);
+    getCandles(asset.symbol, interval, 60)
+      .then(res => setCandles(res.candles))
+      .catch(() => setChartError('차트 데이터를 불러오지 못했습니다.'))
+      .finally(() => setChartLoading(false));
+  }, [asset.symbol, interval]);
+
+  useEffect(() => {
+    fetchOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asset.symbol]);
+
+  useEffect(() => {
+    if (!isUsAmountEligible && orderMode === 'amount') setOrderMode('quantity');
+    if (orderType === 'MARKET') setPrice('');
+  }, [isUsAmountEligible, orderMode, orderType]);
+
+  const orderSummary = useMemo(() => {
+    const parts: string[] = [asset.symbol, side === 'BUY' ? '매수' : '매도', orderType === 'LIMIT' ? '지정가' : '시장가'];
+    if (orderMode === 'amount') parts.push(`${amount || '?'} USD`);
+    else parts.push(`${quantity || '?'}주`);
+    if (orderType === 'LIMIT') parts.push(`@ ${price || '?'}`);
+    return parts.join(' ');
+  }, [asset.symbol, side, orderType, orderMode, amount, quantity, price]);
+
+  const handleRequestConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    setOrderError(null);
+    if (orderMode === 'quantity' && (!quantity || Number(quantity) <= 0)) {
+      setOrderError('수량을 입력해주세요.');
+      return;
+    }
+    if (orderMode === 'amount' && (!amount || Number(amount) <= 0)) {
+      setOrderError('금액을 입력해주세요.');
+      return;
+    }
+    if (orderType === 'LIMIT' && (!price || Number(price) <= 0)) {
+      setOrderError('지정가 주문은 가격을 입력해주세요.');
+      return;
+    }
+    setConfirming(true);
+  };
+
+  const handleSubmitOrder = async () => {
+    setSubmitting(true);
+    setOrderError(null);
+    try {
+      const result = await placeOrder({
+        symbol: asset.symbol,
+        side,
+        orderType,
+        quantity: orderMode === 'quantity' ? quantity : undefined,
+        orderAmount: orderMode === 'amount' ? amount : undefined,
+        price: orderType === 'LIMIT' ? price : undefined,
+      });
+      setOrderResult(result);
+      setConfirming(false);
+      fetchOrders();
+    } catch (err) {
+      setOrderError(extractErrorMessage(err, '주문 생성에 실패했습니다.'));
+      setConfirming(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-lg p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h4 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+              {asset.name} <span className="text-gray-400 dark:text-gray-500">({asset.symbol})</span>
+            </h4>
+            <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+              보유 {asset.quantity.toLocaleString()}주 · 평단가 {asset.averagePurchasePrice.toLocaleString()} · 현재가 {asset.lastPrice.toLocaleString()} {asset.currency}
+            </p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="mb-6">
+          <div className="flex items-center gap-2 mb-3">
+            <button
+              onClick={() => setInterval('1d')}
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${interval === '1d' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+            >
+              일봉
+            </button>
+            <button
+              onClick={() => setInterval('1m')}
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${interval === '1m' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+            >
+              분봉
+            </button>
+          </div>
+          {chartLoading && <div className="p-8 text-center text-gray-400 dark:text-gray-500 text-sm">차트 불러오는 중...</div>}
+          {chartError && <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-sm">{chartError}</div>}
+          {!chartLoading && !chartError && <CandleChart candles={candles} currency={asset.currency} />}
+        </div>
+
+        {asset.assetType === 'STOCK' && <StockFundamentals symbol={asset.symbol} currency={asset.currency} />}
+
+        <div className="border-t border-gray-100 dark:border-gray-800 pt-5">
+          <div className="flex items-center gap-2 mb-4 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
+            <AlertTriangle size={14} className="shrink-0" />
+            <span>이 주문은 실제 토스 계좌에 체결됩니다. 값을 다시 한번 확인하세요.</span>
+          </div>
+
+          {orderResult ? (
+            <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
+              주문이 접수되었습니다. (주문번호: {orderResult.orderId})
+            </div>
+          ) : (
+            <form onSubmit={handleRequestConfirm} className="space-y-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSide('BUY')}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${side === 'BUY' ? 'bg-red-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  매수
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSide('SELL')}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${side === 'SELL' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  매도
+                </button>
+                <span className="mx-2 text-gray-200 dark:text-gray-700">|</span>
+                <button
+                  type="button"
+                  onClick={() => setOrderType('LIMIT')}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${orderType === 'LIMIT' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  지정가
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrderType('MARKET')}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${orderType === 'MARKET' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  시장가
+                </button>
+              </div>
+
+              {isUsAmountEligible && (
+                <div className="flex items-center gap-2 text-xs">
+                  <label className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+                    <input type="radio" checked={orderMode === 'quantity'} onChange={() => setOrderMode('quantity')} />
+                    수량으로 주문
+                  </label>
+                  <label className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+                    <input type="radio" checked={orderMode === 'amount'} onChange={() => setOrderMode('amount')} />
+                    금액으로 주문 (USD)
+                  </label>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                {orderMode === 'quantity' ? (
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">수량</label>
+                    <input value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="10" className={inputClass} />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">금액 (USD)</label>
+                    <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="100.5" className={inputClass} />
+                  </div>
+                )}
+                {orderType === 'LIMIT' && (
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">가격</label>
+                    <input value={price} onChange={e => setPrice(e.target.value)} placeholder={asset.lastPrice.toString()} className={inputClass} />
+                  </div>
+                )}
+              </div>
+
+              {orderError && <p className="text-xs text-red-600 dark:text-red-400">{orderError}</p>}
+
+              {!confirming ? (
+                <button
+                  type="submit"
+                  className={`w-full px-4 py-2 rounded-lg text-sm font-medium text-white transition ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                >
+                  {side === 'BUY' ? '매수' : '매도'} 주문 검토
+                </button>
+              ) : (
+                <div className="p-3 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2">
+                  <p className="text-sm text-gray-700 dark:text-gray-300">
+                    다음 주문을 실행할까요? <span className="font-semibold text-gray-900 dark:text-gray-100">{orderSummary}</span>
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSubmitOrder}
+                      disabled={submitting}
+                      className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium text-white transition disabled:opacity-50 ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                    >
+                      {submitting ? '주문 실행 중...' : '실행 확인'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirming(false)}
+                      className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                    >
+                      취소
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+          )}
+        </div>
+
+        <div className="border-t border-gray-100 dark:border-gray-800 pt-5 mt-5">
+          <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">주문 내역</h5>
+
+          {ordersLoading && <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>}
+          {ordersError && <div className="p-3 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-xs">{ordersError}</div>}
+          {!ordersLoading && !ordersError && orders.length === 0 && (
+            <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">{asset.symbol} 주문 내역이 없습니다.</div>
+          )}
+          {!ordersLoading && !ordersError && orders.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-gray-600 dark:text-gray-300">
+                <thead className="text-[11px] text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
+                  <tr>
+                    <th className="px-2 py-2">일시</th>
+                    <th className="px-2 py-2">방향</th>
+                    <th className="px-2 py-2">유형</th>
+                    <th className="px-2 py-2">수량/금액</th>
+                    <th className="px-2 py-2">체결가</th>
+                    <th className="px-2 py-2">상태</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map(o => (
+                    <tr key={o.orderId} className="border-b border-gray-50 dark:border-gray-800/60">
+                      <td className="px-2 py-2 text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                        {new Date(o.orderedAt).toLocaleString()}
+                      </td>
+                      <td className={`px-2 py-2 font-medium ${o.side === 'BUY' ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                        {o.side === 'BUY' ? '매수' : '매도'}
+                      </td>
+                      <td className="px-2 py-2">{o.orderType === 'LIMIT' ? '지정가' : '시장가'}</td>
+                      <td className="px-2 py-2 whitespace-nowrap">
+                        {o.orderAmount ? `$${o.orderAmount}` : `${o.quantity}주`}
+                        {o.price && <span className="text-gray-400 dark:text-gray-500"> @ {o.price}</span>}
+                      </td>
+                      <td className="px-2 py-2">{o.execution.averageFilledPrice ?? '-'}</td>
+                      <td className="px-2 py-2">
+                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[o.status] ?? 'bg-gray-50 dark:bg-gray-800 text-gray-500'}`}>
+                          {STATUS_LABELS[o.status] ?? o.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default StockDetailModal;

@@ -1,30 +1,44 @@
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import os
 
-load_dotenv(dotenv_path="backend/.env")
+# CWD와 무관하게 항상 이 파일 옆의 .env를 로드 (Docker WORKDIR이 달라져도 안전)
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 
-from database import engine, Base
-from routers import portfolio,toss
+from fastapi import Depends
+from database import engine, Base, run_startup_migrations
+from routers import portfolio, toss, exchange, auth
+from services.auth_service import get_current_user
 ...
 # Create tables
 Base.metadata.create_all(bind=engine)
+# 기존 테이블에 누락된 컬럼 보정 (alembic 없이 최소 마이그레이션)
+run_startup_migrations()
 ...
 
 app = FastAPI()
 
-# CORS 설정
+# CORS 설정 - 콤마로 구분된 CORS_ORIGINS 환경변수로 배포 환경 도메인 추가 가능
+default_origins = "http://localhost:5173,http://localhost:10080"
+allow_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", default_origins).split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"], # React 개발 서버 주소
+    allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"])
-app.include_router(toss.router, prefix="/api/v1/toss", tags=["toss"])
+app.include_router(auth.router)
+
+# 아래 라우터들은 로그인(JWT)이 필요합니다.
+_auth_dep = [Depends(get_current_user)]
+app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"], dependencies=_auth_dep)
+app.include_router(toss.router, prefix="/api/v1/toss", tags=["toss"], dependencies=_auth_dep)
+app.include_router(exchange.router, dependencies=_auth_dep)
 
 @app.get("/")
 def read_root():

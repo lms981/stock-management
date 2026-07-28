@@ -1,0 +1,38 @@
+name: Docker Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          tags: stock-management-backend:${{ github.sha }}
+
+  build-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: false
+          tags: stock-management-frontend:${{ github.sha }}
+          build-args: |
+            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL }}
+
+# 실제 배포까지 자동화하려면:
+# 1. docker/login-action으로 레지스트리(GHCR, ECR 등) 로그인 스텝 추가
+# 2. 위 build-push-action에 push: true 로 변경
+# 3. 배포 대상 서버/서비스에 맞는 배포 스텝 추가 (ssh, kubectl, ECS 등)
+# 레지스트리/배포 대상이 정해지면 알려주시면 이어서 채워드릴게요.

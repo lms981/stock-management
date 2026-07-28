@@ -1,5 +1,5 @@
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field, model_validator
+from typing import Optional, List
 from datetime import datetime
 
 class TransactionBase(BaseModel):
@@ -31,28 +31,12 @@ class StockItem(StockItemBase):
 
 # 1. 수동 자산 추가 요청 시 받을 데이터 타입
 class ManualAssetCreate(BaseModel):
-    symbol: str
-    name: str
-    quantity: float
-    averagePurchasePrice: float
+    symbol: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1)
+    quantity: float = Field(..., gt=0)
+    averagePurchasePrice: float = Field(..., ge=0)
     lastPrice: Optional[float] = 0.0
     currency: Optional[str] = "KRW"
-
-# 2. 자산 응답 데이터 타입
-class AssetResponse(BaseModel):
-    id: int
-    user_id: int
-    symbol: str
-    name: str
-    quantity: float
-    averagePurchasePrice: float
-    lastPrice: float
-    source: str
-    currency: str
-    updated_at: datetime
-
-    class Config:
-        from_attributes = True
 
 # 통합된 자산 정보 및 수익률 응답 스키마
 class AssetSummaryResponse(BaseModel):
@@ -62,12 +46,139 @@ class AssetSummaryResponse(BaseModel):
     quantity: float
     averagePurchasePrice: float  # 가중평균 평단가
     lastPrice: float             # 최신가
-    totalPurchaseAmount: float   # 총 매수금액
-    totalEvaluationAmount: float # 총 평가금액
-    totalProfitLoss: float       # 평가 손익
+    totalPurchaseAmount: float   # 총 매수금액 (원본 통화 기준)
+    totalEvaluationAmount: float # 총 평가금액 (원본 통화 기준)
+    totalProfitLoss: float       # 평가 손익 (원본 통화 기준)
     profitRate: float            # 수익률 (%)
-    currency: str
+    currency: str                # 종목의 실제 거래 통화 (KRW, USD)
     source: str                  # MANUAL, TOSS, MIXED 등
+    purchaseAmountKrw: float     # 원화 환산 총 매수금액
+    evaluationAmountKrw: float   # 원화 환산 총 평가금액
+    profitLossKrw: float         # 원화 환산 평가 손익
+    assetType: str = "UNKNOWN"           # STOCK, ETF, UNKNOWN
+    sector: Optional[str] = None
+    benchmarkIndex: Optional[str] = None # 예: S&P 500, 나스닥 100
+    strategyTags: List[str] = []         # 예: ["커버드콜"]
+    classificationSource: str = "API"    # API, MANUAL
 
     class Config:
         from_attributes = True
+
+# 종목 분류 수동 수정 요청 타입
+class ClassificationUpdate(BaseModel):
+    assetType: Optional[str] = Field(None, pattern="^(STOCK|ETF|UNKNOWN)$")
+    sector: Optional[str] = None
+    benchmarkIndex: Optional[str] = None
+    strategyTags: Optional[List[str]] = None
+
+# 수동 자산 차감/삭제 응답 스키마
+class ManualAssetDeleteResponse(BaseModel):
+    status: str
+    message: str
+    asset: Optional[AssetSummaryResponse] = None
+
+# 환전 실행 요청 타입
+class ExchangeRequest(BaseModel):
+    from_currency: str = Field(..., pattern="^(KRW|USD)$")
+    to_currency: str = Field(..., pattern="^(KRW|USD)$")
+    from_amount: float = Field(..., gt=0)
+    to_amount: float = Field(..., gt=0)
+    exchange_rate: float = Field(..., gt=0)
+
+    @model_validator(mode="after")
+    def check_currencies_differ(self):
+        if self.from_currency == self.to_currency:
+            raise ValueError("from_currency와 to_currency는 서로 달라야 합니다.")
+        return self
+
+# 환전 기록 응답 타입
+class ExchangeHistoryResponse(BaseModel):
+    id: int
+    from_currency: str
+    to_currency: str
+    from_amount: float
+    to_amount: float
+    exchange_rate: float
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+# 사용자 잔액 응답 타입
+class UserBalanceResponse(BaseModel):
+    krw_balance: float
+    usd_balance: float
+    total_krw_deposit: float
+    total_krw_withdraw: float
+
+    class Config:
+        from_attributes = True
+
+# 환전 실행 응답 타입
+class ExchangeExecuteResponse(BaseModel):
+    user: UserBalanceResponse
+    history: ExchangeHistoryResponse
+
+# 현금 잔액 직접 설정 요청 타입 (실제 보유 현금을 입력할 때 사용)
+class CashBalanceUpdate(BaseModel):
+    krw_balance: Optional[float] = Field(None, ge=0)
+    usd_balance: Optional[float] = Field(None, ge=0)
+
+    @model_validator(mode="after")
+    def check_at_least_one(self):
+        if self.krw_balance is None and self.usd_balance is None:
+            raise ValueError("krw_balance 또는 usd_balance 중 하나는 입력해야 합니다.")
+        return self
+
+# 실시간 환율 응답 타입
+class ExchangeRateResponse(BaseModel):
+    base: str
+    quote: str
+    rate: float
+    fetchedAt: datetime
+
+# 토스 매수/매도 주문 생성 요청 타입
+# ⚠️ 실제 자산에 영향을 주는 민감한 API - toss_client.create_order 를 호출합니다.
+# quantity(수량 기반) 또는 orderAmount(금액 기반, 미국 시장가 전용) 중 정확히 하나만 지정합니다.
+class OrderCreate(BaseModel):
+    symbol: str = Field(..., min_length=1)
+    side: str = Field(..., pattern="^(BUY|SELL)$")
+    orderType: str = Field(..., pattern="^(LIMIT|MARKET)$")
+    quantity: Optional[str] = Field(None, pattern=r"^\d+(\.\d+)?$")
+    orderAmount: Optional[str] = Field(None, pattern=r"^\d+(\.\d+)?$")
+    price: Optional[str] = Field(None, pattern=r"^\d+(\.\d+)?$")
+    timeInForce: Optional[str] = Field(None, pattern="^(DAY|CLS)$")
+    clientOrderId: Optional[str] = Field(None, max_length=36, pattern="^[a-zA-Z0-9\\-_]+$")
+    confirmHighValueOrder: bool = False
+
+    @model_validator(mode="after")
+    def check_order_shape(self):
+        if bool(self.quantity) == bool(self.orderAmount):
+            raise ValueError("quantity 또는 orderAmount 중 정확히 하나를 지정해야 합니다.")
+        if self.orderType == "LIMIT" and not self.price:
+            raise ValueError("LIMIT 주문은 price가 필수입니다.")
+        if self.orderType == "MARKET" and self.price:
+            raise ValueError("MARKET 주문에는 price를 지정할 수 없습니다.")
+        if self.orderAmount and self.orderType != "MARKET":
+            raise ValueError("orderAmount(금액 기반 주문)는 MARKET 주문에서만 사용할 수 있습니다.")
+        return self
+
+# 로그인 요청/응답 타입 (Mock 인증 - 추후 Keycloak으로 교체 예정)
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+class UserProfileResponse(BaseModel):
+    id: int
+    username: str
+    email: str
+    hasTossCredentials: bool
+
+# 사용자별 토스 API 키 등록 요청 타입 (서버에 암호화되어 저장됨)
+class TossCredentialsUpdate(BaseModel):
+    toss_client_id: str = Field(..., min_length=1)
+    toss_api_key: str = Field(..., min_length=1)

@@ -1,12 +1,45 @@
 # backend/routers/exchange.py
-from fastapi import APIRouter, Depends
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from typing import List
 from database import get_db
-from services import exchange_service
-import schemas
+from services import exchange_service, fx_service, auth_service
+import schemas, models
 
 router = APIRouter(prefix="/api/v1/exchange", tags=["Exchange"])
 
-@router.post("/execute")
-def execute_exchange(exchange_data: schemas.ExchangeRequest, db: Session = Depends(get_db)):
-    return exchange_service.process_exchange(db, exchange_data, user_id=1)
+@router.post("/execute", response_model=schemas.ExchangeExecuteResponse)
+def execute_exchange(exchange_data: schemas.ExchangeRequest, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return exchange_service.process_exchange(db, exchange_data, user_id=current_user.id)
+
+@router.get("/history", response_model=List[schemas.ExchangeHistoryResponse])
+def read_exchange_history(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return exchange_service.get_exchange_history(db, user_id=current_user.id)
+
+@router.get("/balance", response_model=schemas.UserBalanceResponse)
+def read_balance(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return exchange_service.get_user_balance(db, user_id=current_user.id)
+
+@router.put("/balance", response_model=schemas.UserBalanceResponse)
+def update_balance(payload: schemas.CashBalanceUpdate, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return exchange_service.set_cash_balance(db, payload, user_id=current_user.id)
+
+# 토스 실제 예수금(현금)을 가져와 잔액을 덮어씀
+@router.post("/sync-cash", response_model=schemas.UserBalanceResponse)
+async def sync_cash(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    user = await exchange_service.sync_cash_from_toss(db, user_id=current_user.id, manager=manager)
+    if user is None:
+        raise HTTPException(status_code=400, detail="토스 계좌에서 현금 정보를 가져오지 못했습니다.")
+    return user
+
+@router.get("/rate", response_model=schemas.ExchangeRateResponse)
+async def read_usd_krw_rate():
+    rate, fetched_at = await fx_service.get_usd_krw_rate()
+    return schemas.ExchangeRateResponse(
+        base="USD",
+        quote="KRW",
+        rate=rate,
+        fetchedAt=datetime.fromtimestamp(fetched_at),
+    )
