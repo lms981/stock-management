@@ -67,7 +67,7 @@ jobs:
             echo "🚀 Restarting React..."
             docker stop stock-frontend || true
             docker rm stock-frontend || true
-            docker run -d --name stock-frontend -p 10080:10080 \
+            docker run -d --name stock-frontend -p 10081:10081 \
               --restart unless-stopped stock-frontend-image:latest
 
             docker image prune -f
@@ -77,5 +77,7 @@ jobs:
 # 1. GitHub Secrets: SERVER_IP, SERVER_USER, SERVER_PASSWORD, SERVER_PORT
 # 2. 서버의 ~/stock-management/backend/.env 에 실제 운영용 값 배치
 #    (DATABASE_URL, TOSS_CLIENNT_ID, TOSS_API_KEY, FMP_API_KEY, ENCRYPTION_KEY,
-#     JWT_SECRET_KEY, MOCK_LOGIN_USERNAME/PASSWORD, CORS_ORIGINS=http://<SERVER_IP>:10080)
+#     JWT_SECRET_KEY, MOCK_LOGIN_USERNAME/PASSWORD, CORS_ORIGINS=http://<SERVER_IP>:10081)
+# 참고: 프론트 포트는 10080이 아니라 10081입니다 - 10080은 Chrome/Firefox가 하드코딩으로
+# 차단하는 "unsafe port" 목록에 있어서(ERR_UNSAFE_PORT) 브라우저에서 아예 접속이 안 됩니다.
 # git clone도, 레지스트리 로그인도 필요 없습니다 - 이미지는 매 배포마다 러너에서 빌드해 tar.gz로 전송됩니다.

@@ -21,7 +21,7 @@ run_startup_migrations()
 app = FastAPI()
 
 # CORS 설정 - 콤마로 구분된 CORS_ORIGINS 환경변수로 배포 환경 도메인 추가 가능
-default_origins = "http://localhost:5173,http://localhost:10080"
+default_origins = "http://localhost:5173,http://localhost:10081"
 allow_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", default_origins).split(",") if o.strip()]
 
 app.add_middleware(

@@ -16,7 +16,7 @@ services:
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:18080/api/v1}
     ports:
-      - "10080:10080"
+      - "10081:10081"
     depends_on:
       - backend
     restart: unless-stopped
