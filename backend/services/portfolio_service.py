@@ -1,5 +1,6 @@
+import schemas
 from sqlalchemy.orm import Session
-import crud, schemas, toss_client
+from toss_client import get_accounts, get_holdings
 
 def create_transaction(db: Session, transaction: schemas.TransactionCreate):
     return crud.portfolio.create_transaction(db, transaction)
@@ -11,7 +12,7 @@ def get_portfolio(db: Session):
     return crud.portfolio.get_stock_items(db)
 
 async def sync_toss_portfolio():
-    accounts_data = await toss_client.toss_client.get_accounts()
+    accounts_data = await get_accounts()
     if "status" in accounts_data and accounts_data["status"] == "ERROR":
         return accounts_data
     
@@ -22,7 +23,13 @@ async def sync_toss_portfolio():
     for account in accounts:
         seq = str(account["accountSeq"])
         # Fetch all holdings by passing symbol=None
-        holdings = await toss_client.toss_client.get_holdings(seq, None) 
-        all_holdings.append({"account": account, "holdings": holdings})
+        holdings = await get_holdings(seq, None)
+        items = (
+            holdings.get("result", {}).get("items", [])
+        )
+        all_holdings.extend(items)
+
+        # all_holdings.append({"account": account, "holdings": holdings})
+        # all_holdings.append(items,holdings)
         
     return {"status": "SUCCESS", "data": all_holdings}

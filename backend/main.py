@@ -6,7 +6,7 @@ import os
 load_dotenv(dotenv_path="backend/.env")
 
 from database import engine, Base
-from routers import portfolio
+from routers import portfolio,toss
 ...
 # Create tables
 Base.metadata.create_all(bind=engine)
@@ -24,7 +24,7 @@ app.add_middleware(
 )
 
 app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"])
-app.include_router(portfolio.router, prefix="/api/v1/toss", tags=["toss"])
+app.include_router(toss.router, prefix="/api/v1/toss", tags=["toss"])
 
 @app.get("/")
 def read_root():
