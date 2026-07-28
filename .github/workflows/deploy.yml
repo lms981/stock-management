@@ -1,0 +1,81 @@
+name: Deploy to Server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 도커 이미지를 러너에서 직접 빌드합니다 (서버 CPU/메모리 부담을 줄이기 위해).
+      # 레지스트리(Docker Hub/GHCR) 없이, 빌드된 이미지를 tar로 저장해서 서버로 전송합니다.
+      - name: Build backend image
+        run: docker build -t stock-backend-image:latest ./backend
+
+      - name: Build frontend image
+        run: |
+          docker build -t stock-frontend-image:latest \
+            --build-arg VITE_API_BASE_URL=http://${{ secrets.SERVER_IP }}:18080/api/v1 \
+            ./frontend
+
+      - name: Save & compress images
+        run: |
+          docker save stock-backend-image:latest | gzip > backend-image.tar.gz
+          docker save stock-frontend-image:latest | gzip > frontend-image.tar.gz
+          ls -lh *.tar.gz
+
+      # backend/.env는 여기 포함되지 않습니다 - 서버의 ~/stock-management/backend/.env를 그대로 사용합니다.
+      - name: Copy images to server
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT }}
+          source: "backend-image.tar.gz,frontend-image.tar.gz"
+          target: "stock-management"
+          overwrite: true
+
+      - name: Load images & restart containers
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT }}
+          script: |
+            set -e
+            cd ~/stock-management
+
+            echo "📦 Loading images..."
+            gunzip -c backend-image.tar.gz | docker load
+            gunzip -c frontend-image.tar.gz | docker load
+            rm -f backend-image.tar.gz frontend-image.tar.gz
+
+            echo "🚀 Restarting FastAPI..."
+            docker stop stock-backend || true
+            docker rm stock-backend || true
+            docker run -d --name stock-backend -p 18080:18080 \
+              --env-file ~/stock-management/backend/.env \
+              --restart unless-stopped stock-backend-image:latest
+
+            echo "🚀 Restarting React..."
+            docker stop stock-frontend || true
+            docker rm stock-frontend || true
+            docker run -d --name stock-frontend -p 10080:10080 \
+              --restart unless-stopped stock-frontend-image:latest
+
+            docker image prune -f
+            echo "✅ All services deployed successfully!"
+
+# 사전 준비 (최초 1회만):
+# 1. GitHub Secrets: SERVER_IP, SERVER_USER, SERVER_PASSWORD, SERVER_PORT
+# 2. 서버의 ~/stock-management/backend/.env 에 실제 운영용 값 배치
+#    (DATABASE_URL, TOSS_CLIENNT_ID, TOSS_API_KEY, FMP_API_KEY, ENCRYPTION_KEY,
+#     JWT_SECRET_KEY, MOCK_LOGIN_USERNAME/PASSWORD, CORS_ORIGINS=http://<SERVER_IP>:10080)
+# git clone도, 레지스트리 로그인도 필요 없습니다 - 이미지는 매 배포마다 러너에서 빌드해 tar.gz로 전송됩니다.
