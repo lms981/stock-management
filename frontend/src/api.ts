@@ -623,6 +623,9 @@ export const runRebalanceNow = () =>
 export const getRebalanceRuns = (limit = 20) =>
   axios.get<RebalanceRunEntry[]>(`${API_BASE}/rebalance/runs`, { params: { limit } }).then(res => res.data);
 
+export const deleteRebalanceRun = (id: number) =>
+  axios.delete(`${API_BASE}/rebalance/runs/${id}`);
+
 // 자동매수(DCA) - 종목별로 정해진 주기/시각에 자동으로 매수
 export type AutoBuyMode = 'AMOUNT' | 'QUANTITY';
 export type AutoBuyFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'CUSTOM_DAYS';
@@ -688,3 +691,6 @@ export const runAutoBuyPlanNow = (id: number) =>
 
 export const getAutoBuyRuns = (planId?: number, limit = 20) =>
   axios.get<AutoBuyRunEntry[]>(`${API_BASE}/autobuy/runs`, { params: { plan_id: planId, limit } }).then(res => res.data);
+
+export const deleteAutoBuyRun = (id: number) =>
+  axios.delete(`${API_BASE}/autobuy/runs/${id}`);

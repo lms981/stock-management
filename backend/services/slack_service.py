@@ -32,8 +32,6 @@ def _format_message(mode: str, trigger: str, status: str, items: List[Dict[str, 
                 f"{item['currentWeightPct']:.1f}% → 목표 {item['targetWeightPct']:.1f}% "
                 f"({action_label} {item['tradeValueKrw']:,.0f}원)"
             )
-            if item.get("orderId"):
-                line += f" ✅ 주문번호 {item['orderId']}"
             if item.get("error"):
                 line += f" ⚠️ 실패: {item['error']}"
             if item.get("note"):
@@ -79,8 +77,6 @@ def _format_autobuy_message(symbol: str, name: str, status: str, items: List[Dic
     for item in items:
         piece = f"{item['amount']}달러" if "amount" in item else f"{item['quantity']}주"
         line = f"- {piece}"
-        if item.get("orderId"):
-            line += f" ✅ 주문번호 {item['orderId']}"
         if item.get("error"):
             line += f" ⚠️ 실패: {item['error']}"
         lines.append(line)

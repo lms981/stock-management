@@ -8,6 +8,7 @@ import {
   deleteAutoBuyPlan,
   runAutoBuyPlanNow,
   getAutoBuyRuns,
+  deleteAutoBuyRun,
   getAssets,
   type AutoBuyPlan,
   type AutoBuyMode,
@@ -105,6 +106,15 @@ const AutoBuyManager: React.FC = () => {
       .then(setRuns)
       .catch(() => {})
       .finally(() => setRunsLoading(false));
+  };
+
+  const handleDeleteRun = async (id: number) => {
+    try {
+      await deleteAutoBuyRun(id);
+      setRuns(prev => prev.filter(r => r.id !== id));
+    } catch {
+      // 삭제 실패는 조용히 무시 (목록에 그대로 남으므로 재시도 가능)
+    }
   };
 
   useEffect(() => {
@@ -284,6 +294,7 @@ const AutoBuyManager: React.FC = () => {
             {form.buyMode === 'AMOUNT' && (
               <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
                 소수점 매수는 정규장 시간에만 체결됩니다 (서머타임 22:30, 아니면 23:30 KST 시작 — 실행 시각이 정규장 밖이면 자동 스킵).
+                단, 장마감 1시간 전(04:00 이후)에는 즉시 체결되지 않고 예약 주문으로만 걸릴 수 있습니다.
               </p>
             )}
           </div>
@@ -484,6 +495,7 @@ const AutoBuyManager: React.FC = () => {
                   <th className="px-2 py-2">트리거</th>
                   <th className="px-2 py-2">상태</th>
                   <th className="px-2 py-2">내역</th>
+                  <th className="px-2 py-2"></th>
                 </tr>
               </thead>
               <tbody>
@@ -505,6 +517,15 @@ const AutoBuyManager: React.FC = () => {
                           {d.error && <span className="text-red-600 dark:text-red-400"> · {d.error}</span>}
                         </div>
                       ))}
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRun(run.id)}
+                        className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </td>
                   </tr>
                 ))}

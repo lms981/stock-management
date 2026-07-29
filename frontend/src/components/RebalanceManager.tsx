@@ -8,6 +8,7 @@ import {
   updateRebalanceSettings,
   runRebalanceNow,
   getRebalanceRuns,
+  deleteRebalanceRun,
   getAssets,
   type RebalanceTarget,
   type RebalanceSettings,
@@ -110,6 +111,15 @@ const RebalanceManager: React.FC = () => {
       .then(setRuns)
       .catch(() => {})
       .finally(() => setRunsLoading(false));
+  };
+
+  const handleDeleteRun = async (id: number) => {
+    try {
+      await deleteRebalanceRun(id);
+      setRuns(prev => prev.filter(r => r.id !== id));
+    } catch {
+      // 삭제 실패는 조용히 무시 (목록에 그대로 남으므로 재시도 가능)
+    }
   };
 
   useEffect(() => {
@@ -478,6 +488,7 @@ const RebalanceManager: React.FC = () => {
                   <th className="px-2 py-2">트리거</th>
                   <th className="px-2 py-2">모드</th>
                   <th className="px-2 py-2">상태</th>
+                  <th className="px-2 py-2"></th>
                 </tr>
               </thead>
               <tbody>
@@ -498,10 +509,19 @@ const RebalanceManager: React.FC = () => {
                           {STATUS_LABELS[run.status] ?? run.status}
                         </span>
                       </td>
+                      <td className="px-2 py-2 text-right" onClick={e => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRun(run.id)}
+                          className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
                     </tr>
                     {expandedRunId === run.id && (
                       <tr>
-                        <td colSpan={5} className="px-2 py-3 bg-gray-50/60 dark:bg-gray-800/30">
+                        <td colSpan={6} className="px-2 py-3 bg-gray-50/60 dark:bg-gray-800/30">
                           {run.details.filter(d => d.action !== 'NONE' || d.note).length === 0 ? (
                             <p className="text-gray-400 dark:text-gray-500">조정한 종목이 없습니다.</p>
                           ) : (

@@ -193,3 +193,19 @@ def read_runs(
         query = query.filter(models.AutoBuyRun.plan_id == plan_id)
     runs = query.order_by(models.AutoBuyRun.executed_at.desc()).limit(limit).all()
     return [_to_run_entry(r) for r in runs]
+
+
+@router.delete("/runs/{run_id}")
+def delete_run(
+    run_id: int,
+    current_user: models.User = Depends(auth_service.get_current_user),
+    db: Session = Depends(get_db),
+):
+    run = db.query(models.AutoBuyRun).filter(
+        models.AutoBuyRun.id == run_id, models.AutoBuyRun.user_id == current_user.id
+    ).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="실행 이력을 찾을 수 없습니다.")
+    db.delete(run)
+    db.commit()
+    return {"status": "success"}

@@ -158,3 +158,19 @@ def read_runs(
         )
         for run in runs
     ]
+
+
+@router.delete("/runs/{run_id}")
+def delete_run(
+    run_id: int,
+    current_user: models.User = Depends(auth_service.get_current_user),
+    db: Session = Depends(get_db),
+):
+    run = db.query(models.RebalanceRun).filter(
+        models.RebalanceRun.id == run_id, models.RebalanceRun.user_id == current_user.id
+    ).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="실행 이력을 찾을 수 없습니다.")
+    db.delete(run)
+    db.commit()
+    return {"status": "success"}

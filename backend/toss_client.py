@@ -320,6 +320,7 @@ async def cancel_order(account_seq: int, order_id: str, manager: Optional[TossTo
         "POST",
         f"{BASE_URL}/api/v1/orders/{order_id}/cancel",
         extra_headers={"X-Tossinvest-Account": str(account_seq)},
+        json_body={},  # 바디 없이 POST하면 Content-Type이 안 붙어 토스 API가 415로 거부한다
     )
 
 
