@@ -42,6 +42,7 @@ def _to_summary(
         manualQuantity=asset.manual_quantity or 0.0,
         averagePurchasePrice=round(asset.average_purchase_price, 2),
         lastPrice=asset.last_price,
+        dailyChangeRate=asset.daily_change_rate,
         totalPurchaseAmount=round(purchase_amount, 2),
         totalEvaluationAmount=round(eval_amount, 2),
         totalProfitLoss=round(profit_loss, 2),
@@ -54,6 +55,7 @@ def _to_summary(
         assetType=classification.asset_type if classification else "UNKNOWN",
         sector=classification.sector if classification else None,
         benchmarkIndex=classification.benchmark_index if classification else None,
+        logoUrl=classification.logo_url if classification else None,
         strategyTags=classification_service._str_to_tags(classification.strategy_tags) if classification else [],
         classificationSource=classification.source if classification else "API",
         groupId=asset.group_id,
@@ -79,6 +81,9 @@ async def db_sync_toss_portfolio(db: Session, user_id: int = 1, manager: Optiona
         last_price = float(t_item.get("lastPrice", 0))
         # 토스가 종목별로 내려주는 실제 거래 통화 (해외주식은 USD)
         t_currency = t_item.get("currency") or "KRW"
+        # 일간 손익률 - 소수비율(0.0141)로 내려오므로 퍼센트로 변환. 없으면 null 유지
+        daily_rate_raw = t_item.get("dailyProfitLoss", {}).get("rate")
+        daily_change_rate = float(daily_rate_raw) * 100 if daily_rate_raw is not None else None
 
         if symbol in asset_map:
             db_asset = asset_map[symbol]
@@ -95,6 +100,7 @@ async def db_sync_toss_portfolio(db: Session, user_id: int = 1, manager: Optiona
                 db_asset.average_purchase_price = weighted_avg
 
             db_asset.last_price = last_price
+            db_asset.daily_change_rate = daily_change_rate
             db_asset.currency = t_currency
             db_asset.source = "MIXED" if m_qty > 0 else "TOSS"
 
@@ -107,6 +113,7 @@ async def db_sync_toss_portfolio(db: Session, user_id: int = 1, manager: Optiona
                 quantity=t_qty,
                 average_purchase_price=t_avg_price,
                 last_price=last_price,
+                daily_change_rate=daily_change_rate,
                 source="TOSS",
                 manual_quantity=0.0,
                 manual_purchase_price=0.0,

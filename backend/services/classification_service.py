@@ -84,12 +84,14 @@ async def get_or_fetch_classification(db: Session, symbol: str) -> models.Symbol
     benchmark_matches = _infer_tags(description, INDEX_KEYWORDS)
     strategy_matches = _infer_tags(description, STRATEGY_KEYWORDS)
     benchmark_index = benchmark_matches[0] if benchmark_matches else None
+    logo_url = profile.get("image") or None
 
     if existing:
         existing.asset_type = asset_type
         existing.sector = sector
         existing.benchmark_index = benchmark_index
         existing.strategy_tags = _tags_to_str(strategy_matches)
+        existing.logo_url = logo_url
         existing.source = "API"
         existing.updated_at = datetime.utcnow()
         db.commit()
@@ -102,6 +104,7 @@ async def get_or_fetch_classification(db: Session, symbol: str) -> models.Symbol
         sector=sector,
         benchmark_index=benchmark_index,
         strategy_tags=_tags_to_str(strategy_matches),
+        logo_url=logo_url,
         source="API",
         updated_at=datetime.utcnow(),
     )

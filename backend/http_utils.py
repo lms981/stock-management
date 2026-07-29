@@ -30,6 +30,9 @@ async def send_request(
                 timeout=timeout
             )
             response.raise_for_status()
+            # 204 No Content 등 바디가 없는 성공 응답은 .json() 파싱이 실패하므로 별도 처리
+            if response.status_code == 204 or not response.content:
+                return {"status": "SUCCESS"}
             return response.json()
 
         except httpx.HTTPStatusError as e:

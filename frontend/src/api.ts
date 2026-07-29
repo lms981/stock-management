@@ -71,6 +71,7 @@ export interface AssetSummary {
   manualQuantity: number;
   averagePurchasePrice: number;
   lastPrice: number;
+  dailyChangeRate: number | null;
   totalPurchaseAmount: number;
   totalEvaluationAmount: number;
   totalProfitLoss: number;
@@ -83,6 +84,7 @@ export interface AssetSummary {
   assetType: 'STOCK' | 'ETF' | 'UNKNOWN';
   sector: string | null;
   benchmarkIndex: string | null;
+  logoUrl: string | null;
   strategyTags: string[];
   classificationSource: 'API' | 'MANUAL';
   groupId: number | null;
@@ -405,6 +407,82 @@ export interface DailyProfitLoss {
 
 export const getDailyProfitLoss = () =>
   axios.get<DailyProfitLoss>(`${API_BASE}/toss/daily-profit-loss`).then(res => res.data);
+
+// 매수/매도 호가 및 잔량 조회 (주문 넣기 전 스프레드 확인용)
+export interface OrderbookEntry {
+  price: string;
+  volume: string;
+}
+
+export interface OrderbookResponse {
+  timestamp: string | null;
+  currency: string;
+  asks: OrderbookEntry[];
+  bids: OrderbookEntry[];
+}
+
+export const getOrderbook = (symbol: string, signal?: AbortSignal) =>
+  axios.get<OrderbookResponse>(`${API_BASE}/toss/orderbook/${encodeURIComponent(symbol)}`, { signal }).then(res => res.data);
+
+// ⚠️ 조건주문(SINGLE) - "이 가격 되면 자동 매수/매도" 예약 주문. 실제 토스 계좌에 영향을 주는 민감한 API입니다.
+export interface ConditionalOrderCreateInput {
+  symbol: string;
+  orderSide: 'BUY' | 'SELL';
+  orderType: 'LIMIT' | 'MARKET';
+  quantity: string;
+  triggerPrice: string;
+  orderPrice?: string;
+  expireDate: string; // YYYY-MM-DD
+  clientOrderId?: string;
+  confirmHighValueOrder?: boolean;
+}
+
+export interface ConditionalOrderCreateResult {
+  conditionalOrderId: string;
+  clientOrderId: string | null;
+}
+
+export const createConditionalOrder = (payload: ConditionalOrderCreateInput) =>
+  axios.post<ConditionalOrderCreateResult>(`${API_BASE}/toss/conditional-orders`, payload).then(res => res.data);
+
+export type ConditionalOrderStatus = 'WATCHING' | 'PAUSED' | 'ORDERING' | 'ORDERED' | 'COMPLETED' | 'EXPIRED';
+
+export interface ConditionalOrderCondition {
+  type: 'STOP' | 'PROFIT_RATE';
+  status: string;
+  triggerPrice: string | null;
+  targetProfitRate: string | null;
+  orderPrice: string | null;
+  triggeredOrderId: string | null;
+}
+
+export interface ConditionalOrderEntry {
+  conditionalOrderId: string;
+  type: 'SINGLE' | 'OCO' | 'OTO';
+  status: ConditionalOrderStatus;
+  symbol: string;
+  market: 'KR' | 'US';
+  quantity: string;
+  orderType: 'LIMIT' | 'MARKET';
+  expireDate: string;
+  first: ConditionalOrderCondition;
+  second: ConditionalOrderCondition | null;
+  createdAt: string;
+}
+
+export interface ConditionalOrderListResponse {
+  conditionalOrders: ConditionalOrderEntry[];
+  nextCursor: string | null;
+  hasNext: boolean;
+}
+
+export const getConditionalOrders = (params: { symbol?: string; status: 'OPEN' | 'CLOSED'; limit?: number }, signal?: AbortSignal) =>
+  axios
+    .get<ConditionalOrderListResponse>(`${API_BASE}/toss/conditional-orders`, { params, signal })
+    .then(res => res.data);
+
+export const cancelConditionalOrder = (conditionalOrderId: string) =>
+  axios.delete(`${API_BASE}/toss/conditional-orders/${encodeURIComponent(conditionalOrderId)}`).then(res => res.data);
 
 export interface DividendEntry {
   symbol: string;

@@ -7,9 +7,15 @@ import {
   placeOrder,
   cancelOrder,
   getSellableQuantity,
+  getOrderbook,
+  createConditionalOrder,
+  getConditionalOrders,
+  cancelConditionalOrder,
   type Candle,
   type OrderHistoryEntry,
   type OrderStatus,
+  type OrderbookResponse,
+  type ConditionalOrderEntry,
 } from '../api';
 import CandleChart from './CandleChart';
 import StockFundamentals from './StockFundamentals';
@@ -50,6 +56,15 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   REPLACED: '정정됨',
 };
 
+const COND_STATUS_LABELS: Record<string, string> = {
+  WATCHING: '감시 중',
+  PAUSED: '일시중지',
+  ORDERING: '주문 생성 중',
+  ORDERED: '주문 생성됨',
+  COMPLETED: '완료',
+  EXPIRED: '만료',
+};
+
 const STATUS_STYLES: Record<string, string> = {
   FILLED: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
   PARTIAL_FILLED: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
@@ -87,6 +102,27 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
 
   const [sellableQuantity, setSellableQuantity] = useState<number | null>(null);
 
+  const [orderbook, setOrderbook] = useState<OrderbookResponse | null>(null);
+
+  const [mode, setMode] = useState<'NORMAL' | 'CONDITIONAL'>('NORMAL');
+  const [condQuantity, setCondQuantity] = useState('');
+  const [condTriggerPrice, setCondTriggerPrice] = useState('');
+  const [condOrderPrice, setCondOrderPrice] = useState('');
+  const [condExpireDate, setCondExpireDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().slice(0, 10);
+  });
+  const [condConfirming, setCondConfirming] = useState(false);
+  const [condSubmitting, setCondSubmitting] = useState(false);
+  const [condError, setCondError] = useState<string | null>(null);
+  const [condResult, setCondResult] = useState<{ conditionalOrderId: string } | null>(null);
+
+  const [condOrders, setCondOrders] = useState<ConditionalOrderEntry[]>([]);
+  const [condOrdersLoading, setCondOrdersLoading] = useState(false);
+  const [condOrdersError, setCondOrdersError] = useState<string | null>(null);
+  const [condCancelingId, setCondCancelingId] = useState<string | null>(null);
+
   const isUsAmountEligible = currency === 'USD' && orderType === 'MARKET';
 
   // symbol이 바뀔 때마다 새로 조회. React StrictMode(dev)에서 effect가 두 번 실행되며
@@ -116,6 +152,31 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
         setOrdersError('주문 내역을 불러오지 못했습니다.');
       })
       .finally(() => setOrdersLoading(false));
+    return () => controller.abort();
+  }, [symbol]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getOrderbook(symbol, controller.signal)
+      .then(res => setOrderbook(res))
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+        setOrderbook(null);
+      });
+    return () => controller.abort();
+  }, [symbol]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCondOrdersLoading(true);
+    setCondOrdersError(null);
+    getConditionalOrders({ symbol, status: 'OPEN' }, controller.signal)
+      .then(res => setCondOrders(res.conditionalOrders))
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+        setCondOrdersError('예약 주문 내역을 불러오지 못했습니다.');
+      })
+      .finally(() => setCondOrdersLoading(false));
     return () => controller.abort();
   }, [symbol]);
 
@@ -203,6 +264,92 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
     }
   };
 
+  const condSummary = useMemo(() => {
+    const parts: string[] = [
+      symbol,
+      side === 'BUY' ? '매수' : '매도',
+      orderType === 'LIMIT' ? '지정가' : '시장가',
+      `${condQuantity || '?'}주`,
+      `감시가 ${condTriggerPrice || '?'}`,
+    ];
+    if (orderType === 'LIMIT') parts.push(`주문가 ${condOrderPrice || '?'}`);
+    parts.push(`만료 ${condExpireDate}`);
+    return parts.join(' ');
+  }, [symbol, side, orderType, condQuantity, condTriggerPrice, condOrderPrice, condExpireDate]);
+
+  const refetchCondOrders = () => {
+    getConditionalOrders({ symbol, status: 'OPEN' })
+      .then(res => setCondOrders(res.conditionalOrders))
+      .catch(() => {});
+  };
+
+  const handleRequestCondConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    setCondError(null);
+    if (!condQuantity || Number(condQuantity) <= 0) {
+      setCondError('수량을 입력해주세요.');
+      return;
+    }
+    if (!condTriggerPrice || Number(condTriggerPrice) <= 0) {
+      setCondError('감시가를 입력해주세요.');
+      return;
+    }
+    if (orderType === 'LIMIT' && (!condOrderPrice || Number(condOrderPrice) <= 0)) {
+      setCondError('지정가 조건주문은 주문가를 입력해주세요.');
+      return;
+    }
+    if (!condExpireDate) {
+      setCondError('만료일을 입력해주세요.');
+      return;
+    }
+    setCondConfirming(true);
+  };
+
+  const handleCancelCondOrder = async (conditionalOrderId: string) => {
+    setCondCancelingId(conditionalOrderId);
+    setCondOrdersError(null);
+    try {
+      await cancelConditionalOrder(conditionalOrderId);
+      refetchCondOrders();
+    } catch (err) {
+      setCondOrdersError(extractErrorMessage(err, '조건주문 취소에 실패했습니다.'));
+    } finally {
+      setCondCancelingId(null);
+    }
+  };
+
+  const handleSubmitCondOrder = async () => {
+    setCondSubmitting(true);
+    setCondError(null);
+    try {
+      const result = await createConditionalOrder({
+        symbol,
+        orderSide: side,
+        orderType,
+        quantity: condQuantity,
+        triggerPrice: condTriggerPrice,
+        orderPrice: orderType === 'LIMIT' ? condOrderPrice : undefined,
+        expireDate: condExpireDate,
+      });
+      setCondResult(result);
+      setCondConfirming(false);
+      refetchCondOrders();
+    } catch (err) {
+      setCondError(extractErrorMessage(err, '조건주문 생성에 실패했습니다.'));
+      setCondConfirming(false);
+    } finally {
+      setCondSubmitting(false);
+    }
+  };
+
+  const handleOrderbookPriceClick = (priceStr: string) => {
+    if (mode === 'NORMAL') {
+      if (orderType === 'LIMIT') setPrice(priceStr);
+    } else {
+      setCondTriggerPrice(priceStr);
+    }
+  };
+
   return (
     <div>
       <div className="mb-4">
@@ -237,18 +384,73 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
 
       <StockFundamentals symbol={symbol} currency={currency} />
 
+      {orderbook && (orderbook.asks.length > 0 || orderbook.bids.length > 0) && (
+        <div className="mb-6">
+          <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">호가</h5>
+          <div className="text-xs">
+            {[...orderbook.asks].reverse().slice(-5).map((entry, idx) => (
+              <button
+                key={`ask-${idx}`}
+                type="button"
+                onClick={() => handleOrderbookPriceClick(entry.price)}
+                className="w-full flex justify-between px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 transition text-blue-500 dark:text-blue-400"
+              >
+                <span className="font-medium">{Number(entry.price).toLocaleString()}</span>
+                <span className="text-gray-400 dark:text-gray-500">{Number(entry.volume).toLocaleString()}</span>
+              </button>
+            ))}
+            {orderbook.bids.slice(0, 5).map((entry, idx) => (
+              <button
+                key={`bid-${idx}`}
+                type="button"
+                onClick={() => handleOrderbookPriceClick(entry.price)}
+                className="w-full flex justify-between px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 transition text-red-500 dark:text-red-400"
+              >
+                <span className="font-medium">{Number(entry.price).toLocaleString()}</span>
+                <span className="text-gray-400 dark:text-gray-500">{Number(entry.volume).toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="border-t border-gray-100 dark:border-gray-800 pt-5">
         <div className="flex items-center gap-2 mb-4 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
           <AlertTriangle size={14} className="shrink-0" />
-          <span>이 주문은 실제 토스 계좌에 체결됩니다. 값을 다시 한번 확인하세요.</span>
+          <span>
+            {mode === 'NORMAL'
+              ? '이 주문은 실제 토스 계좌에 체결됩니다. 값을 다시 한번 확인하세요.'
+              : '조건 충족 시 실제 토스 계좌에 자동으로 주문이 체결됩니다. 값을 다시 한번 확인하세요.'}
+          </span>
         </div>
 
-        {orderResult ? (
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => setMode('NORMAL')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition ${mode === 'NORMAL' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+          >
+            일반주문
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('CONDITIONAL')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition ${mode === 'CONDITIONAL' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+          >
+            조건주문(예약)
+          </button>
+        </div>
+
+        {mode === 'NORMAL' && orderResult ? (
           <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
             주문이 접수되었습니다. (주문번호: {orderResult.orderId})
           </div>
+        ) : mode === 'CONDITIONAL' && condResult ? (
+          <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
+            조건주문이 등록되었습니다. (조건주문번호: {condResult.conditionalOrderId})
+          </div>
         ) : (
-          <form onSubmit={handleRequestConfirm} className="space-y-3">
+          <form onSubmit={mode === 'NORMAL' ? handleRequestConfirm : handleRequestCondConfirm} className="space-y-3">
             <div className="flex items-center gap-2">
               {allowSell && (
                 <>
@@ -285,7 +487,7 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
               </button>
             </div>
 
-            {isUsAmountEligible && (
+            {mode === 'NORMAL' && isUsAmountEligible && (
               <div className="flex items-center gap-2 text-xs">
                 <label className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
                   <input type="radio" checked={orderMode === 'quantity'} onChange={() => setOrderMode('quantity')} />
@@ -298,67 +500,134 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              {orderMode === 'quantity' ? (
-                <div>
-                  <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">수량</label>
-                  <input value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="10" className={inputClass} />
-                  {side === 'SELL' && sellableQuantity != null && (
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(String(sellableQuantity))}
-                      className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                    >
-                      최대 {sellableQuantity.toLocaleString()}주 매도 가능
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">금액 (USD)</label>
-                  <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="100.5" className={inputClass} />
-                </div>
-              )}
-              {orderType === 'LIMIT' && (
-                <div>
-                  <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">가격</label>
-                  <input value={price} onChange={e => setPrice(e.target.value)} placeholder={lastPrice != null ? String(lastPrice) : ''} className={inputClass} />
-                </div>
-              )}
-            </div>
-
-            {orderError && <p className="text-xs text-red-600 dark:text-red-400">{orderError}</p>}
-
-            {!confirming ? (
-              <button
-                type="submit"
-                className={`w-full px-4 py-2 rounded-lg text-sm font-medium text-white transition ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
-              >
-                {side === 'BUY' ? '매수' : '매도'} 주문 검토
-              </button>
-            ) : (
-              <div className="p-3 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2">
-                <p className="text-sm text-gray-700 dark:text-gray-300">
-                  다음 주문을 실행할까요? <span className="font-semibold text-gray-900 dark:text-gray-100">{orderSummary}</span>
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSubmitOrder}
-                    disabled={submitting}
-                    className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium text-white transition disabled:opacity-50 ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
-                  >
-                    {submitting ? '주문 실행 중...' : '실행 확인'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirming(false)}
-                    className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
-                  >
-                    취소
-                  </button>
-                </div>
+            {mode === 'NORMAL' ? (
+              <div className="grid grid-cols-2 gap-3">
+                {orderMode === 'quantity' ? (
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">수량</label>
+                    <input value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="10" className={inputClass} />
+                    {side === 'SELL' && sellableQuantity != null && (
+                      <button
+                        type="button"
+                        onClick={() => setQuantity(String(sellableQuantity))}
+                        className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                      >
+                        최대 {sellableQuantity.toLocaleString()}주 매도 가능
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">금액 (USD)</label>
+                    <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="100.5" className={inputClass} />
+                  </div>
+                )}
+                {orderType === 'LIMIT' && (
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">가격</label>
+                    <input value={price} onChange={e => setPrice(e.target.value)} placeholder={lastPrice != null ? String(lastPrice) : ''} className={inputClass} />
+                  </div>
+                )}
               </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">수량</label>
+                    <input value={condQuantity} onChange={e => setCondQuantity(e.target.value)} placeholder="10" className={inputClass} />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">감시가 (이 가격에 닿으면 주문)</label>
+                    <input value={condTriggerPrice} onChange={e => setCondTriggerPrice(e.target.value)} placeholder={lastPrice != null ? String(lastPrice) : ''} className={inputClass} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {orderType === 'LIMIT' && (
+                    <div>
+                      <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">주문가</label>
+                      <input value={condOrderPrice} onChange={e => setCondOrderPrice(e.target.value)} placeholder={condTriggerPrice} className={inputClass} />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">만료일</label>
+                    <input type="date" value={condExpireDate} onChange={e => setCondExpireDate(e.target.value)} className={inputClass} />
+                  </div>
+                </div>
+              </>
+            )}
+
+            {mode === 'NORMAL' ? (
+              <>
+                {orderError && <p className="text-xs text-red-600 dark:text-red-400">{orderError}</p>}
+
+                {!confirming ? (
+                  <button
+                    type="submit"
+                    className={`w-full px-4 py-2 rounded-lg text-sm font-medium text-white transition ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                  >
+                    {side === 'BUY' ? '매수' : '매도'} 주문 검토
+                  </button>
+                ) : (
+                  <div className="p-3 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2">
+                    <p className="text-sm text-gray-700 dark:text-gray-300">
+                      다음 주문을 실행할까요? <span className="font-semibold text-gray-900 dark:text-gray-100">{orderSummary}</span>
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSubmitOrder}
+                        disabled={submitting}
+                        className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium text-white transition disabled:opacity-50 ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                      >
+                        {submitting ? '주문 실행 중...' : '실행 확인'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirming(false)}
+                        className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                      >
+                        취소
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {condError && <p className="text-xs text-red-600 dark:text-red-400">{condError}</p>}
+
+                {!condConfirming ? (
+                  <button
+                    type="submit"
+                    className={`w-full px-4 py-2 rounded-lg text-sm font-medium text-white transition ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                  >
+                    조건주문 등록 검토
+                  </button>
+                ) : (
+                  <div className="p-3 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2">
+                    <p className="text-sm text-gray-700 dark:text-gray-300">
+                      다음 조건주문을 등록할까요? <span className="font-semibold text-gray-900 dark:text-gray-100">{condSummary}</span>
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSubmitCondOrder}
+                        disabled={condSubmitting}
+                        className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium text-white transition disabled:opacity-50 ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                      >
+                        {condSubmitting ? '등록 중...' : '등록 확인'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCondConfirming(false)}
+                        className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                      >
+                        취소
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </form>
         )}
@@ -416,6 +685,58 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
                           {cancelingId === o.orderId ? '취소 중...' : '주문 취소'}
                         </button>
                       )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-gray-100 dark:border-gray-800 pt-5 mt-5">
+        <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">예약(조건부) 주문 내역</h5>
+
+        {condOrdersLoading && <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>}
+        {condOrdersError && <div className="p-3 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-xs">{condOrdersError}</div>}
+        {!condOrdersLoading && !condOrdersError && condOrders.length === 0 && (
+          <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">{symbol} 대기 중인 예약 주문이 없습니다.</div>
+        )}
+        {!condOrdersLoading && !condOrdersError && condOrders.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-gray-600 dark:text-gray-300">
+              <thead className="text-[11px] text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
+                <tr>
+                  <th className="px-2 py-2">유형</th>
+                  <th className="px-2 py-2">수량</th>
+                  <th className="px-2 py-2">감시가</th>
+                  <th className="px-2 py-2">주문가</th>
+                  <th className="px-2 py-2">만료일</th>
+                  <th className="px-2 py-2">상태</th>
+                  <th className="px-2 py-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {condOrders.map(o => (
+                  <tr key={o.conditionalOrderId} className="border-b border-gray-50 dark:border-gray-800/60">
+                    <td className="px-2 py-2">{o.orderType === 'LIMIT' ? '지정가' : '시장가'}</td>
+                    <td className="px-2 py-2">{o.quantity}주</td>
+                    <td className="px-2 py-2">{o.first.triggerPrice ?? '-'}</td>
+                    <td className="px-2 py-2">{o.first.orderPrice ?? '시장가'}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">{o.expireDate}</td>
+                    <td className="px-2 py-2">
+                      <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
+                        {COND_STATUS_LABELS[o.status] ?? o.status}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      <button
+                        onClick={() => handleCancelCondOrder(o.conditionalOrderId)}
+                        disabled={condCancelingId === o.conditionalOrderId}
+                        className="px-2 py-0.5 bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 rounded text-[11px] font-medium hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 transition disabled:opacity-50"
+                      >
+                        {condCancelingId === o.conditionalOrderId ? '취소 중...' : '예약 취소'}
+                      </button>
                     </td>
                   </tr>
                 ))}

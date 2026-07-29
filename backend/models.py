@@ -37,6 +37,7 @@ class Asset(Base):
     manual_purchase_price = Column(Float, default=0.0)
     
     last_price = Column(Float, default=0.0)
+    daily_change_rate = Column(Float, nullable=True)  # 오늘 등락률(%). 토스 동기화 종목만 값이 있음 (수동 자산은 null)
     source = Column(String, default="MANUAL")         # MANUAL, TOSS, MIXED
     currency = Column(String, default="KRW")
 
@@ -84,6 +85,7 @@ class SymbolClassification(Base):
     sector = Column(String, nullable=True)
     benchmark_index = Column(String, nullable=True)      # 예: S&P 500, 나스닥 100
     strategy_tags = Column(String, nullable=True)        # 콤마로 구분된 태그, 예: "커버드콜,배당"
+    logo_url = Column(String, nullable=True)              # FMP 프로필의 회사 로고 URL (API 호출 절약을 위해 분류 데이터와 함께 캐싱)
     source = Column(String, default="API")               # API, MANUAL (수동 수정 시 API로 덮어쓰지 않음)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 

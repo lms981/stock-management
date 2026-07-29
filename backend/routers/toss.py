@@ -16,6 +16,10 @@ from toss_client import (
     get_rankings,
     get_sellable_quantity,
     get_holdings,
+    get_orderbook,
+    create_conditional_order,
+    list_conditional_orders,
+    cancel_conditional_order,
 )
 
 router = APIRouter()
@@ -42,6 +46,16 @@ async def read_candles(
     result = await get_candles(symbol, interval=interval, count=count, before=before, manager=manager)
     if result.get("status") == "ERROR":
         raise HTTPException(status_code=502, detail=result.get("message", "캔들 데이터를 가져오지 못했습니다."))
+    return result.get("result", result)
+
+
+# 매수/매도 호가 및 잔량 조회 - 읽기 전용, 계좌 정보 불필요
+@router.get("/orderbook/{symbol}")
+async def read_orderbook(symbol: str, current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    result = await get_orderbook(symbol, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=502, detail=result.get("message", "호가 정보를 가져오지 못했습니다."))
     return result.get("result", result)
 
 
@@ -200,3 +214,69 @@ async def read_orders(
     orders = open_result.get("result", {}).get("orders", []) + closed_result.get("result", {}).get("orders", [])
     orders.sort(key=lambda o: o.get("orderedAt", ""), reverse=True)
     return {"orders": orders[:limit], "nextCursor": closed_result.get("result", {}).get("nextCursor"), "hasNext": closed_result.get("result", {}).get("hasNext", False)}
+
+
+# ============================================================
+# ⚠️ 조건주문(SINGLE) - "이 가격 되면 자동 매수/매도" 예약 주문.
+# 감시가(triggerPrice)에 도달하면 실제 주문이 자동 생성되는 민감한 API입니다.
+# ============================================================
+
+@router.post("/conditional-orders")
+async def place_conditional_order(order: schemas.ConditionalOrderCreate, current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="연동된 토스 계좌를 찾을 수 없습니다.")
+
+    # 앱 스키마(flat)를 토스 API의 조건주문 스펙(SINGLE: {type, first: {orderSide, triggerPrice, orderPrice}})으로 변환
+    payload = {
+        "symbol": order.symbol,
+        "type": "SINGLE",
+        "quantity": order.quantity,
+        "orderType": order.orderType,
+        "expireDate": order.expireDate.isoformat(),
+        "confirmHighValueOrder": order.confirmHighValueOrder,
+        "first": {
+            "orderSide": order.orderSide,
+            "triggerPrice": order.triggerPrice,
+            **({"orderPrice": order.orderPrice} if order.orderPrice else {}),
+        },
+    }
+    if order.clientOrderId:
+        payload["clientOrderId"] = order.clientOrderId
+
+    result = await create_conditional_order(account_seq, payload, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=400, detail=result.get("message", "조건주문 생성에 실패했습니다."))
+    return result.get("result", result)
+
+
+@router.get("/conditional-orders")
+async def read_conditional_orders(
+    status: str = Query(..., pattern="^(OPEN|CLOSED)$"),
+    symbol: Optional[str] = None,
+    limit: int = Query(20, ge=1, le=100),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    manager = auth_service.get_user_toss_manager(current_user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="연동된 토스 계좌를 찾을 수 없습니다.")
+
+    result = await list_conditional_orders(account_seq, status=status, symbol=symbol, limit=limit, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=400, detail=result.get("message", "조건주문 목록 조회에 실패했습니다."))
+    return result.get("result", result)
+
+
+@router.delete("/conditional-orders/{conditional_order_id}")
+async def cancel_conditional_order_endpoint(conditional_order_id: str, current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="연동된 토스 계좌를 찾을 수 없습니다.")
+
+    result = await cancel_conditional_order(account_seq, conditional_order_id, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=400, detail=result.get("message", "조건주문 취소에 실패했습니다."))
+    return {"status": "success"}

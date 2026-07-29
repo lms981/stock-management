@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, model_validator
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, date
 
 class TransactionBase(BaseModel):
     ticker: str
@@ -47,6 +47,7 @@ class AssetSummaryResponse(BaseModel):
     manualQuantity: float        # 수동 등록분 중 남은 수량 (수동 차감 가능한 최대 수량)
     averagePurchasePrice: float  # 가중평균 평단가
     lastPrice: float             # 최신가
+    dailyChangeRate: Optional[float] = None  # 오늘 등락률(%). 토스 동기화 종목만 값 존재 (수동 자산은 null)
     totalPurchaseAmount: float   # 총 매수금액 (원본 통화 기준)
     totalEvaluationAmount: float # 총 평가금액 (원본 통화 기준)
     totalProfitLoss: float       # 평가 손익 (원본 통화 기준)
@@ -59,6 +60,7 @@ class AssetSummaryResponse(BaseModel):
     assetType: str = "UNKNOWN"           # STOCK, ETF, UNKNOWN
     sector: Optional[str] = None
     benchmarkIndex: Optional[str] = None # 예: S&P 500, 나스닥 100
+    logoUrl: Optional[str] = None        # 회사 로고 URL (FMP 프로필 캐시, 없으면 null)
     strategyTags: List[str] = []         # 예: ["커버드콜"]
     classificationSource: str = "API"    # API, MANUAL
     groupId: Optional[int] = None        # 사용자 정의 그룹 (없으면 미분류)
@@ -179,6 +181,29 @@ class OrderCreate(BaseModel):
             raise ValueError("MARKET 주문에는 price를 지정할 수 없습니다.")
         if self.orderAmount and self.orderType != "MARKET":
             raise ValueError("orderAmount(금액 기반 주문)는 MARKET 주문에서만 사용할 수 있습니다.")
+        return self
+
+# 토스 조건주문(SINGLE) 생성 요청 타입
+# ⚠️ 실제 자산에 영향을 주는 민감한 API - toss_client.create_conditional_order 를 호출합니다.
+# "이 가격(triggerPrice)에 닿으면 매수/매도(orderSide)" 만 입력하면 되도록 단순화한 형태이며,
+# 라우터에서 토스 API의 중첩 스펙({type: "SINGLE", first: {...}})으로 변환해서 전송합니다.
+class ConditionalOrderCreate(BaseModel):
+    symbol: str = Field(..., min_length=1)
+    orderSide: str = Field(..., pattern="^(BUY|SELL)$")
+    orderType: str = Field(..., pattern="^(LIMIT|MARKET)$")
+    quantity: str = Field(..., pattern=r"^\d+(\.\d+)?$")
+    triggerPrice: str = Field(..., pattern=r"^\d+(\.\d+)?$")
+    orderPrice: Optional[str] = Field(None, pattern=r"^\d+(\.\d+)?$")
+    expireDate: date
+    clientOrderId: Optional[str] = Field(None, max_length=36, pattern="^[a-zA-Z0-9\\-_]+$")
+    confirmHighValueOrder: bool = False
+
+    @model_validator(mode="after")
+    def check_order_shape(self):
+        if self.orderType == "LIMIT" and not self.orderPrice:
+            raise ValueError("LIMIT 주문은 orderPrice가 필수입니다.")
+        if self.orderType == "MARKET" and self.orderPrice:
+            raise ValueError("MARKET 주문에는 orderPrice를 지정할 수 없습니다.")
         return self
 
 # 로그인 요청/응답 타입 (Mock 인증 - 추후 Keycloak으로 교체 예정)

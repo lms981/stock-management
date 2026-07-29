@@ -47,6 +47,10 @@ def run_startup_migrations():
         },
         "assets": {
             "group_id": "INTEGER",
+            "daily_change_rate": "FLOAT",
+        },
+        "symbol_classifications": {
+            "logo_url": "VARCHAR",
         },
     }
 

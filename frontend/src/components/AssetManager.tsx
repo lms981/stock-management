@@ -23,7 +23,7 @@ const ASSET_TYPE_STYLES: Record<string, string> = {
   UNKNOWN: 'bg-gray-50 dark:bg-gray-800 text-gray-400 dark:text-gray-500',
 };
 
-type SortKey = 'name' | 'source' | 'quantity' | 'averagePurchasePrice' | 'lastPrice' | 'totalProfitLoss' | 'profitRate';
+type SortKey = 'name' | 'source' | 'quantity' | 'averagePurchasePrice' | 'lastPrice' | 'dailyChangeRate' | 'totalProfitLoss' | 'profitRate';
 type SortDirection = 'asc' | 'desc';
 
 const COLUMNS: { key: SortKey; label: string }[] = [
@@ -32,6 +32,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'quantity', label: '수량' },
   { key: 'averagePurchasePrice', label: '평단가' },
   { key: 'lastPrice', label: '현재가' },
+  { key: 'dailyChangeRate', label: '등락률' },
   { key: 'totalProfitLoss', label: '평가손익' },
   { key: 'profitRate', label: '수익률' },
 ];
@@ -54,6 +55,26 @@ const extractErrorMessage = (err: unknown, fallback: string) => {
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
 
+// FMP 로고 URL이 없거나 깨진 이미지면 종목명 첫 글자 원형 배지로 대체
+const StockLogo: React.FC<{ src: string | null; alt: string }> = ({ src, alt }) => {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-semibold text-gray-500 dark:text-gray-400 shrink-0">
+        {alt.charAt(0).toUpperCase()}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      onError={() => setFailed(true)}
+      className="w-6 h-6 rounded-full object-contain bg-white shrink-0"
+    />
+  );
+};
+
 const emptyForm = {
   symbol: '',
   name: '',
@@ -72,6 +93,7 @@ const AssetManager: React.FC = () => {
   const [form, setForm] = useState(emptyForm);
   const [reduceQty, setReduceQty] = useState<Record<string, string>>({});
   const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: SortDirection } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [editingAsset, setEditingAsset] = useState<AssetSummary | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetSummary | null>(null);
   const [classificationForm, setClassificationForm] = useState({ assetType: 'UNKNOWN', sector: '', benchmarkIndex: '', strategyTags: '' });
@@ -102,9 +124,15 @@ const AssetManager: React.FC = () => {
       if (typeof av === 'string' && typeof bv === 'string') {
         return av.localeCompare(bv) * factor;
       }
-      return ((av as number) - (bv as number)) * factor;
+      return (((av as number | null) ?? 0) - ((bv as number | null) ?? 0)) * factor;
     });
   }, [assets, sortConfig]);
+
+  const filteredAssets = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return sortedAssets;
+    return sortedAssets.filter(a => a.symbol.toLowerCase().includes(query) || a.name.toLowerCase().includes(query));
+  }, [sortedAssets, searchQuery]);
 
   const fetchAssets = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -138,7 +166,7 @@ const AssetManager: React.FC = () => {
   // 그룹별로 묶어서 보여주기 (정렬 순서는 유지, 그룹 생성 순 -> 마지막에 미분류)
   const groupedSections = useMemo(() => {
     const byGroup = new Map<number | null, AssetSummary[]>();
-    for (const asset of sortedAssets) {
+    for (const asset of filteredAssets) {
       const key = asset.groupId;
       if (!byGroup.has(key)) byGroup.set(key, []);
       byGroup.get(key)!.push(asset);
@@ -156,7 +184,7 @@ const AssetManager: React.FC = () => {
       sections.push({ groupId: null, name: '미분류', assets: ungrouped });
     }
     return sections;
-  }, [sortedAssets, groups]);
+  }, [filteredAssets, groups]);
 
   const totalEvaluationKrw = useMemo(() => assets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0), [assets]);
 
@@ -339,9 +367,15 @@ const AssetManager: React.FC = () => {
       )}
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">보유 자산</h3>
-          <div className="flex gap-2">
+        <div className="flex justify-between items-center mb-6 gap-3">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 shrink-0">보유 자산</h3>
+          <div className="flex gap-2 items-center">
+            <input
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="종목명/심볼 검색"
+              className="w-40 sm:w-56 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg px-3 py-1 text-sm"
+            />
             <button
               onClick={handleSync}
               disabled={syncing}
@@ -364,7 +398,11 @@ const AssetManager: React.FC = () => {
           <div className="p-8 text-gray-500 dark:text-gray-400">등록된 자산이 없습니다.</div>
         )}
 
-        {!loading && assets.length > 0 && (
+        {!loading && assets.length > 0 && filteredAssets.length === 0 && (
+          <div className="p-8 text-gray-500 dark:text-gray-400">검색 결과가 없습니다.</div>
+        )}
+
+        {!loading && filteredAssets.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
               <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
@@ -422,8 +460,13 @@ const AssetManager: React.FC = () => {
                   className="border-b border-gray-50 dark:border-gray-800/60 cursor-pointer hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition-colors"
                 >
                   <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
-                    {asset.name}
-                    <span className="text-gray-400 dark:text-gray-500 ml-1">({asset.symbol})</span>
+                    <div className="flex items-center gap-2">
+                      <StockLogo src={asset.logoUrl} alt={asset.name} />
+                      <span>
+                        {asset.name}
+                        <span className="text-gray-400 dark:text-gray-500 ml-1">({asset.symbol})</span>
+                      </span>
+                    </div>
                   </td>
                     <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
                       <div className="flex flex-wrap items-center gap-1 max-w-[220px]">
@@ -469,6 +512,17 @@ const AssetManager: React.FC = () => {
                     <td className="px-4 py-4">{asset.quantity.toLocaleString()}</td>
                     <td className="px-4 py-4">{asset.averagePurchasePrice.toLocaleString()}</td>
                     <td className="px-4 py-4">{asset.lastPrice.toLocaleString()}</td>
+                    <td
+                      className={`px-4 py-4 font-medium ${
+                        asset.dailyChangeRate == null
+                          ? 'text-gray-400 dark:text-gray-500'
+                          : asset.dailyChangeRate >= 0
+                            ? 'text-red-500 dark:text-red-400'
+                            : 'text-blue-500 dark:text-blue-400'
+                      }`}
+                    >
+                      {asset.dailyChangeRate == null ? '-' : `${asset.dailyChangeRate >= 0 ? '+' : ''}${asset.dailyChangeRate.toFixed(2)}%`}
+                    </td>
                     <td className={`px-4 py-4 font-medium ${asset.totalProfitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                       {asset.totalProfitLoss.toLocaleString()}
                     </td>
