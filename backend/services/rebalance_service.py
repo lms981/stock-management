@@ -79,6 +79,8 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
                     item["tradeValueKrw"] = round(sell_value, 2)
                     if abs(delta_krw) - info["tossValueKrw"] > 1:
                         item["note"] = "수동 등록분이라 매도 가능한 토스 보유 수량이 부족해 일부만 조정됩니다."
+                elif info["tossValueKrw"] <= 0:
+                    item["note"] = "전량 수동 등록분이라 매도할 토스 보유 수량이 없어 조정하지 못했습니다."
 
         plan.append(item)
 

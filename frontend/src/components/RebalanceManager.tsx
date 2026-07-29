@@ -8,11 +8,13 @@ import {
   updateRebalanceSettings,
   runRebalanceNow,
   getRebalanceRuns,
+  getAssets,
   type RebalanceTarget,
   type RebalanceSettings,
   type RebalanceMode,
   type RebalanceScope,
   type RebalanceRunEntry,
+  type AssetSummary,
 } from '../api';
 
 const inputClass =
@@ -64,6 +66,10 @@ const RebalanceManager: React.FC = () => {
   const [targetsSaving, setTargetsSaving] = useState(false);
   const [targetsError, setTargetsError] = useState<string | null>(null);
 
+  // 종목코드 자동완성 - 새 API 호출 없이 보유 종목(My Stocks) 목록에서만 후보를 찾는다
+  const [heldAssets, setHeldAssets] = useState<AssetSummary[]>([]);
+  const [suggestOpenIdx, setSuggestOpenIdx] = useState<number | null>(null);
+
   // 지금 확인하기
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
@@ -110,7 +116,16 @@ const RebalanceManager: React.FC = () => {
     fetchSettings();
     fetchTargets();
     fetchRuns();
+    getAssets().then(setHeldAssets).catch(() => {});
   }, []);
+
+  const getSuggestions = (query: string) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return heldAssets
+      .filter(a => a.symbol.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
+      .slice(0, 8);
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,7 +329,7 @@ const RebalanceManager: React.FC = () => {
           <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>
         ) : (
           <div className="space-y-2">
-            <div className="overflow-x-auto">
+            <div>
               <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
                 <thead className="text-xs text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                   <tr>
@@ -330,13 +345,38 @@ const RebalanceManager: React.FC = () => {
                     const known = targets.find(t => t.symbol === row.symbol.trim().toUpperCase());
                     return (
                       <tr key={idx} className="border-b border-gray-50 dark:border-gray-800/60">
-                        <td className="px-2 py-2">
+                        <td className="px-2 py-2 relative">
                           <input
                             value={row.symbol}
-                            onChange={e => handleRowChange(idx, 'symbol', e.target.value)}
+                            onChange={e => {
+                              handleRowChange(idx, 'symbol', e.target.value);
+                              setSuggestOpenIdx(idx);
+                            }}
+                            onFocus={() => setSuggestOpenIdx(idx)}
+                            onBlur={() => setTimeout(() => setSuggestOpenIdx(null), 150)}
                             placeholder="AAPL"
+                            autoComplete="off"
                             className={inputClass}
                           />
+                          {suggestOpenIdx === idx && getSuggestions(row.symbol).length > 0 && (
+                            <ul className="absolute z-10 mt-1 w-64 max-h-56 overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg text-sm">
+                              {getSuggestions(row.symbol).map(a => (
+                                <li key={a.symbol}>
+                                  <button
+                                    type="button"
+                                    onMouseDown={() => {
+                                      handleRowChange(idx, 'symbol', a.symbol);
+                                      setSuggestOpenIdx(null);
+                                    }}
+                                    className="w-full text-left px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+                                  >
+                                    <span className="font-medium text-gray-900 dark:text-gray-100">{a.symbol}</span>
+                                    <span className="text-gray-400 dark:text-gray-500 ml-2">{a.name}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </td>
                         <td className="px-2 py-2">
                           <input
@@ -351,10 +391,15 @@ const RebalanceManager: React.FC = () => {
                         </td>
                         <td className="px-2 py-2">
                           {known ? (
-                            <span className={Math.abs(known.driftPct) >= 0.01 ? (known.driftPct > 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400') : ''}>
-                              {known.driftPct > 0 ? '+' : ''}
-                              {known.driftPct.toFixed(1)}%p
-                            </span>
+                            <div>
+                              <span className={Math.abs(known.driftPct) >= 0.01 ? (known.driftPct > 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400') : ''}>
+                                {known.driftPct > 0 ? '+' : ''}
+                                {known.driftPct.toFixed(1)}%p
+                              </span>
+                              {known.note && (
+                                <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">{known.note}</div>
+                              )}
+                            </div>
                           ) : (
                             '-'
                           )}
@@ -489,19 +534,25 @@ const RebalanceManager: React.FC = () => {
                     {expandedRunId === run.id && (
                       <tr>
                         <td colSpan={5} className="px-2 py-3 bg-gray-50/60 dark:bg-gray-800/30">
-                          {run.details.filter(d => d.action !== 'NONE').length === 0 ? (
+                          {run.details.filter(d => d.action !== 'NONE' || d.note).length === 0 ? (
                             <p className="text-gray-400 dark:text-gray-500">조정한 종목이 없습니다.</p>
                           ) : (
                             <ul className="space-y-1">
                               {run.details
-                                .filter(d => d.action !== 'NONE')
+                                .filter(d => d.action !== 'NONE' || d.note)
                                 .map(d => (
                                   <li key={d.symbol}>
-                                    {d.name || d.symbol}({d.symbol}): {d.currentWeightPct.toFixed(1)}% → 목표 {d.targetWeightPct.toFixed(1)}% ·{' '}
-                                    {d.action === 'BUY' ? '매수' : '매도'} {d.tradeValueKrw.toLocaleString()}원
+                                    {d.name || d.symbol}({d.symbol}): {d.currentWeightPct.toFixed(1)}% → 목표 {d.targetWeightPct.toFixed(1)}%
+                                    {d.action !== 'NONE' && (
+                                      <>
+                                        {' · '}
+                                        {d.action === 'BUY' ? '매수' : '매도'} {d.tradeValueKrw.toLocaleString()}원
+                                      </>
+                                    )}
                                     {d.orderId && <span className="text-green-600 dark:text-green-400"> · 주문 {d.orderId}</span>}
                                     {d.error && <span className="text-red-600 dark:text-red-400"> · 실패: {d.error}</span>}
                                     {d.result && <span className="text-gray-400 dark:text-gray-500"> · {d.result}</span>}
+                                    {d.note && <span className="text-amber-600 dark:text-amber-400"> · {d.note}</span>}
                                   </li>
                                 ))}
                             </ul>
