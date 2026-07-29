@@ -6,6 +6,7 @@ import {
   Coins,
   Search,
   BarChart3,
+  RefreshCw,
   Settings,
   ChevronRight,
   User,
@@ -37,6 +38,7 @@ const menuItems = [
   { icon: <Coins size={20} />, label: 'Dividends' },
   { icon: <Search size={20} />, label: 'Trade' },
   { icon: <BarChart3 size={20} />, label: 'Analytics' },
+  { icon: <RefreshCw size={20} />, label: 'Rebalance' },
   { icon: <Settings size={20} />, label: 'Settings' },
 ];
 

@@ -556,3 +556,69 @@ export const addDividendHistory = (payload: DividendHistoryInput) =>
 
 export const deleteDividendHistory = (id: number) =>
   axios.delete(`${API_BASE}/dividend/history/${id}`);
+
+// 자동 리밸런싱 - 종목별 목표 비중을 설정하고, 오차가 임계치를 넘으면 알림(또는 자동 매수/매도)한다
+export interface RebalanceTarget {
+  symbol: string;
+  name: string | null;
+  currentWeightPct: number;
+  targetWeightPct: number;
+  driftPct: number;
+  action: 'NONE' | 'BUY' | 'SELL';
+  tradeValueKrw: number;
+  note: string | null;
+}
+
+export interface RebalanceTargetInput {
+  symbol: string;
+  targetWeightPct: number;
+}
+
+export const getRebalanceTargets = () =>
+  axios.get<RebalanceTarget[]>(`${API_BASE}/rebalance/targets`).then(res => res.data);
+
+export const updateRebalanceTargets = (targets: RebalanceTargetInput[]) =>
+  axios.put<RebalanceTarget[]>(`${API_BASE}/rebalance/targets`, { targets }).then(res => res.data);
+
+export type RebalanceMode = 'OFF' | 'NOTIFY_ONLY' | 'AUTO';
+export type RebalanceScope = 'TOSS_ONLY' | 'ALL_ASSETS';
+
+export interface RebalanceSettings {
+  mode: RebalanceMode;
+  scope: RebalanceScope;
+  driftThresholdPct: number;
+  tradeCapKrw: number | null;
+  scheduleTime: string | null; // "HH:MM"
+  hasSlackWebhook: boolean;
+}
+
+export interface RebalanceSettingsInput {
+  mode?: RebalanceMode;
+  scope?: RebalanceScope;
+  driftThresholdPct?: number;
+  tradeCapKrw?: number;
+  scheduleTime?: string;
+  slackWebhookUrl?: string; // 빈 문자열이면 연동 해제
+}
+
+export const getRebalanceSettings = () =>
+  axios.get<RebalanceSettings>(`${API_BASE}/rebalance/settings`).then(res => res.data);
+
+export const updateRebalanceSettings = (payload: RebalanceSettingsInput) =>
+  axios.put<RebalanceSettings>(`${API_BASE}/rebalance/settings`, payload).then(res => res.data);
+
+// ⚠️ mode가 AUTO면 실제 토스 계좌에 매수/매도 주문이 나가는 민감한 API입니다.
+export interface RebalanceRunEntry {
+  id: number;
+  executedAt: string;
+  mode: RebalanceMode;
+  trigger: 'SCHEDULED' | 'MANUAL';
+  status: 'NO_ACTION' | 'NOTIFIED' | 'EXECUTED' | 'PARTIAL_ERROR' | 'ERROR';
+  details: (RebalanceTarget & { orderId?: string; error?: string; result?: string })[];
+}
+
+export const runRebalanceNow = () =>
+  axios.post<RebalanceRunEntry>(`${API_BASE}/rebalance/run`).then(res => res.data);
+
+export const getRebalanceRuns = (limit = 20) =>
+  axios.get<RebalanceRunEntry[]>(`${API_BASE}/rebalance/runs`, { params: { limit } }).then(res => res.data);

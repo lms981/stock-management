@@ -1,0 +1,57 @@
+# services/slack_service.py
+import logging
+from typing import Any, Dict, List
+import httpx
+
+logger = logging.getLogger(__name__)
+
+STATUS_LABELS = {
+    "NO_ACTION": "변경 없음",
+    "NOTIFIED": "알림만 발송",
+    "EXECUTED": "실행 완료",
+    "PARTIAL_ERROR": "일부 실패",
+    "ERROR": "실패",
+}
+
+TRIGGER_LABELS = {"SCHEDULED": "예약 실행", "MANUAL": "수동 실행"}
+
+
+def _format_message(mode: str, trigger: str, status: str, items: List[Dict[str, Any]]) -> str:
+    lines = [
+        f"*리밸런싱 결과* ({TRIGGER_LABELS.get(trigger, trigger)} · {'자동 실행' if mode == 'AUTO' else '알림만'})",
+        f"상태: {STATUS_LABELS.get(status, status)}",
+    ]
+    actionable = [i for i in items if i.get("action") in ("BUY", "SELL")]
+    if not actionable:
+        lines.append("목표 비중과 오차 임계치 이내라 조정할 종목이 없습니다.")
+    else:
+        for item in actionable:
+            action_label = "매수" if item["action"] == "BUY" else "매도"
+            line = (
+                f"- {item.get('name') or item['symbol']}({item['symbol']}): "
+                f"{item['currentWeightPct']:.1f}% → 목표 {item['targetWeightPct']:.1f}% "
+                f"({action_label} {item['tradeValueKrw']:,.0f}원)"
+            )
+            if item.get("orderId"):
+                line += f" ✅ 주문번호 {item['orderId']}"
+            if item.get("error"):
+                line += f" ⚠️ 실패: {item['error']}"
+            if item.get("note"):
+                line += f" ({item['note']})"
+            lines.append(line)
+    return "\n".join(lines)
+
+
+async def send_rebalance_notification(webhook_url: str, mode: str, trigger: str, status: str, items: List[Dict[str, Any]]) -> None:
+    """슬랙 인커밍 웹훅으로 리밸런싱 결과를 알린다. 실패해도 리밸런싱 흐름 자체는 막지 않고 로그만 남긴다.
+
+    슬랙 웹훅은 성공 시 JSON이 아니라 평문 "ok"를 반환하므로, JSON 파싱을 전제로 하는
+    공용 http_utils.send_request 대신 httpx를 직접 사용한다.
+    """
+    text = _format_message(mode, trigger, status, items)
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(webhook_url, json={"text": text}, timeout=5.0)
+            response.raise_for_status()
+    except httpx.HTTPError as e:
+        logger.warning(f"[Slack] 리밸런싱 알림 전송 실패: {e}")

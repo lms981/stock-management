@@ -9,7 +9,7 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 
 from fastapi import Depends
 from database import engine, Base, run_startup_migrations
-from routers import portfolio, toss, exchange, auth, dividend
+from routers import portfolio, toss, exchange, auth, dividend, rebalance
 from services.auth_service import get_current_user
 from services import scheduler_service
 ...
@@ -41,6 +41,7 @@ app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfoli
 app.include_router(toss.router, prefix="/api/v1/toss", tags=["toss"], dependencies=_auth_dep)
 app.include_router(exchange.router, dependencies=_auth_dep)
 app.include_router(dividend.router, dependencies=_auth_dep)
+app.include_router(rebalance.router, dependencies=_auth_dep)
 
 # 보유 종목을 1분마다 자동으로 토스와 동기화 (현금 잔액은 건드리지 않음)
 @app.on_event("startup")

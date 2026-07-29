@@ -75,6 +75,15 @@ class User(Base):
     toss_client_id_encrypted = Column(String, nullable=True)
     toss_api_key_encrypted = Column(String, nullable=True)
 
+    # 자동 리밸런싱 설정
+    rebalance_mode = Column(String, default="OFF")              # OFF, NOTIFY_ONLY, AUTO
+    rebalance_scope = Column(String, default="TOSS_ONLY")        # TOSS_ONLY, ALL_ASSETS
+    rebalance_drift_threshold_pct = Column(Float, default=3.0)   # 목표 대비 이 %p 이상 벗어난 종목만 대상
+    rebalance_trade_cap_krw = Column(Float, nullable=True)       # AUTO 모드 1회 총 거래금액 상한 (원화 환산)
+    rebalance_schedule_time = Column(String, nullable=True)      # "HH:MM" (KST). null이면 자동 스케줄 비활성
+    rebalance_last_run_date = Column(String, nullable=True)      # "YYYY-MM-DD" 스케줄러 중복 실행 방지용 (내부 전용)
+    slack_webhook_url_encrypted = Column(String, nullable=True)  # security.encrypt_value 로 암호화
+
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 class SymbolClassification(Base):
@@ -141,3 +150,27 @@ class PortfolioAiAnalysis(Base):
     user_id = Column(Integer, primary_key=True)
     content = Column(String, nullable=False)     # Gemini가 생성한 분석 텍스트
     created_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+# 종목별 리밸런싱 목표 비중
+class RebalanceTarget(Base):
+    __tablename__ = "rebalance_targets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False, default=1)
+    symbol = Column(String, nullable=False)
+    target_weight_pct = Column(Float, nullable=False)  # 0~100
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+# 리밸런싱 실행 이력 (계획+실행결과를 JSON으로 기록)
+class RebalanceRun(Base):
+    __tablename__ = "rebalance_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False, default=1)
+    executed_at = Column(DateTime, default=datetime.datetime.utcnow)
+    mode = Column(String, nullable=False)     # NOTIFY_ONLY, AUTO (실행 당시 모드)
+    trigger = Column(String, nullable=False)  # SCHEDULED, MANUAL
+    status = Column(String, nullable=False)   # NO_ACTION, NOTIFIED, EXECUTED, PARTIAL_ERROR, ERROR
+    details = Column(String, nullable=False)  # JSON 직렬화된 종목별 계획/실행결과 리스트

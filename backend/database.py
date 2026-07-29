@@ -44,6 +44,13 @@ def run_startup_migrations():
             "password_hash": "VARCHAR",
             "toss_client_id_encrypted": "VARCHAR",
             "toss_api_key_encrypted": "VARCHAR",
+            "rebalance_mode": "VARCHAR DEFAULT 'OFF'",
+            "rebalance_scope": "VARCHAR DEFAULT 'TOSS_ONLY'",
+            "rebalance_drift_threshold_pct": "FLOAT DEFAULT 3.0",
+            "rebalance_trade_cap_krw": "FLOAT",
+            "rebalance_schedule_time": "VARCHAR",
+            "rebalance_last_run_date": "VARCHAR",
+            "slack_webhook_url_encrypted": "VARCHAR",
         },
         "assets": {
             "group_id": "INTEGER",

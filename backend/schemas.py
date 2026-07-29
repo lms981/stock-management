@@ -256,3 +256,48 @@ class DividendHistoryResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+# 종목별 리밸런싱 목표 비중 - 개별 종목 단위로 지정 (합이 100일 필요는 없음, 일부 종목만 관리 가능)
+class RebalanceTargetInput(BaseModel):
+    symbol: str = Field(..., min_length=1)
+    targetWeightPct: float = Field(..., ge=0, le=100)
+
+class RebalanceTargetsUpdate(BaseModel):
+    targets: List[RebalanceTargetInput]
+
+# 목표 vs 현재 비중 비교 (설정 화면 미리보기 + 실행 계획에 공용으로 사용)
+class RebalanceTargetResponse(BaseModel):
+    symbol: str
+    name: Optional[str] = None
+    currentWeightPct: float
+    targetWeightPct: float
+    driftPct: float
+    action: str  # NONE, BUY, SELL
+    tradeValueKrw: float
+    note: Optional[str] = None
+
+# 리밸런싱 실행/알림 설정
+class RebalanceSettingsResponse(BaseModel):
+    mode: str                          # OFF, NOTIFY_ONLY, AUTO
+    scope: str                         # TOSS_ONLY, ALL_ASSETS
+    driftThresholdPct: float
+    tradeCapKrw: Optional[float] = None
+    scheduleTime: Optional[str] = None  # "HH:MM" (KST)
+    hasSlackWebhook: bool
+
+class RebalanceSettingsUpdate(BaseModel):
+    mode: Optional[str] = Field(None, pattern="^(OFF|NOTIFY_ONLY|AUTO)$")
+    scope: Optional[str] = Field(None, pattern="^(TOSS_ONLY|ALL_ASSETS)$")
+    driftThresholdPct: Optional[float] = Field(None, ge=0, le=100)
+    tradeCapKrw: Optional[float] = Field(None, ge=0)
+    scheduleTime: Optional[str] = Field(None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
+    slackWebhookUrl: Optional[str] = None  # 빈 문자열이면 연동 해제
+
+# 리밸런싱 실행 이력 - details는 DB에 JSON 문자열로 저장되어 있어 라우터에서 json.loads 후 채워 넣는다
+class RebalanceRunEntry(BaseModel):
+    id: int
+    executedAt: datetime
+    mode: str
+    trigger: str
+    status: str
+    details: List[dict]

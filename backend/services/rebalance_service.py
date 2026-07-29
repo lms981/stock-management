@@ -1,0 +1,186 @@
+# services/rebalance_service.py
+import json
+import math
+import logging
+import datetime
+from typing import Any, Dict, List, Optional
+from sqlalchemy.orm import Session
+
+import models
+import security
+from services import fx_service, slack_service
+from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_sellable_quantity
+
+logger = logging.getLogger(__name__)
+
+# 개별 종목의 리밸런싱 계산 결과 - action(NONE/BUY/SELL)과 필요 거래금액(원화)까지 포함하는 순수 계산 결과.
+# execute_plan()이 이 dict에 orderId/error/result 등을 덧붙여 그대로 로그에 저장한다.
+async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
+    assets = db.query(models.Asset).filter(models.Asset.user_id == user.id).all()
+    targets = db.query(models.RebalanceTarget).filter(models.RebalanceTarget.user_id == user.id).all()
+    if not targets:
+        return []
+
+    rate, _ = await fx_service.get_usd_krw_rate()
+
+    asset_info: Dict[str, Dict[str, Any]] = {}
+    total_value_krw = 0.0
+    for asset in assets:
+        fx = rate if asset.currency == "USD" else 1.0
+        toss_quantity = max(0.0, asset.quantity - (asset.manual_quantity or 0.0))
+        full_value_krw = asset.quantity * asset.last_price * fx
+        toss_value_krw = toss_quantity * asset.last_price * fx
+        value_krw = full_value_krw if user.rebalance_scope == "ALL_ASSETS" else toss_value_krw
+
+        asset_info[asset.symbol] = {
+            "name": asset.name,
+            "currency": asset.currency,
+            "lastPrice": asset.last_price,
+            "tossQuantity": toss_quantity,
+            "tossValueKrw": toss_value_krw,
+            "valueKrw": value_krw,
+        }
+        total_value_krw += value_krw
+
+    plan: List[Dict[str, Any]] = []
+    for target in targets:
+        info = asset_info.get(target.symbol, {
+            "name": None, "currency": None, "lastPrice": None,
+            "tossQuantity": 0.0, "tossValueKrw": 0.0, "valueKrw": 0.0,
+        })
+        current_value_krw = info["valueKrw"]
+        current_weight_pct = (current_value_krw / total_value_krw * 100) if total_value_krw > 0 else 0.0
+        drift_pct = current_weight_pct - target.target_weight_pct
+        target_value_krw = total_value_krw * target.target_weight_pct / 100
+
+        item: Dict[str, Any] = {
+            "symbol": target.symbol,
+            "name": info["name"],
+            "currency": info["currency"],
+            "lastPrice": info["lastPrice"],
+            "tossQuantity": info["tossQuantity"],
+            "currentWeightPct": round(current_weight_pct, 2),
+            "targetWeightPct": target.target_weight_pct,
+            "driftPct": round(drift_pct, 2),
+            "action": "NONE",
+            "tradeValueKrw": 0.0,
+            "note": None,
+        }
+
+        if abs(drift_pct) >= user.rebalance_drift_threshold_pct:
+            delta_krw = target_value_krw - current_value_krw
+            if delta_krw > 0:
+                item["action"] = "BUY"
+                item["tradeValueKrw"] = round(delta_krw, 2)
+            else:
+                sell_value = min(abs(delta_krw), info["tossValueKrw"])
+                if sell_value > 0:
+                    item["action"] = "SELL"
+                    item["tradeValueKrw"] = round(sell_value, 2)
+                    if abs(delta_krw) - info["tossValueKrw"] > 1:
+                        item["note"] = "수동 등록분이라 매도 가능한 토스 보유 수량이 부족해 일부만 조정됩니다."
+
+        plan.append(item)
+
+    return plan
+
+
+def _order_quantity_str(value: float, allow_fraction: bool) -> Optional[str]:
+    if allow_fraction:
+        rounded = round(value, 4)
+        return str(rounded) if rounded > 0 else None
+    qty = math.floor(value)
+    return str(qty) if qty > 0 else None
+
+
+async def execute_plan(
+    db: Session,
+    user: models.User,
+    manager: Optional[TossTokenManager],
+    plan: List[Dict[str, Any]],
+    mode: str,
+    trigger: str,
+) -> models.RebalanceRun:
+    actionable = [item for item in plan if item["action"] in ("BUY", "SELL")]
+    actionable.sort(key=lambda item: abs(item["driftPct"]), reverse=True)
+
+    if mode == "AUTO" and actionable:
+        rate, _ = await fx_service.get_usd_krw_rate()
+        account_seq = await get_primary_account_seq(manager=manager)
+        if not account_seq:
+            for item in actionable:
+                item["error"] = "연동된 토스 계좌를 찾을 수 없습니다."
+        else:
+            cap = user.rebalance_trade_cap_krw
+            running_total = 0.0
+            for item in actionable:
+                if cap is not None and running_total + item["tradeValueKrw"] > cap:
+                    item["result"] = "SKIPPED_CAP"
+                    continue
+
+                try:
+                    is_usd = item["currency"] == "USD"
+                    if item["action"] == "BUY":
+                        if is_usd:
+                            amount = round(item["tradeValueKrw"] / rate, 2)
+                            payload = {"symbol": item["symbol"], "side": "BUY", "orderType": "MARKET", "orderAmount": str(amount)}
+                        else:
+                            qty_str = _order_quantity_str(item["tradeValueKrw"] / item["lastPrice"], allow_fraction=False)
+                            if not qty_str:
+                                item["result"] = "SKIPPED_ZERO_QTY"
+                                continue
+                            payload = {"symbol": item["symbol"], "side": "BUY", "orderType": "MARKET", "quantity": qty_str}
+                    else:  # SELL - 매도 가능 수량을 실시간으로 다시 확인해서 절대 초과 매도하지 않는다
+                        sellable_result = await get_sellable_quantity(account_seq, item["symbol"], manager=manager)
+                        sellable_qty = (
+                            float(sellable_result.get("result", {}).get("sellableQuantity", 0))
+                            if sellable_result.get("status") != "ERROR" else 0.0
+                        )
+                        raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
+                        qty_str = _order_quantity_str(raw_qty, allow_fraction=is_usd)
+                        if not qty_str:
+                            item["result"] = "SKIPPED_ZERO_QTY"
+                            continue
+                        payload = {"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str}
+
+                    result = await create_order(account_seq, payload, manager=manager)
+                    if result.get("status") == "ERROR":
+                        item["error"] = result.get("message", "주문 실패")
+                    else:
+                        item["orderId"] = result.get("result", {}).get("orderId")
+                        running_total += item["tradeValueKrw"]
+                except Exception as e:  # 개별 종목 실패는 나머지 실행을 막지 않는다
+                    logger.error(f"[Rebalance] {item['symbol']} 주문 처리 중 예외: {e}")
+                    item["error"] = str(e)
+
+    if not actionable:
+        status = "NO_ACTION"
+    elif mode != "AUTO":
+        status = "NOTIFIED"
+    else:
+        errors = [i for i in actionable if i.get("error")]
+        if not errors:
+            status = "EXECUTED"
+        elif len(errors) == len(actionable):
+            status = "ERROR"
+        else:
+            status = "PARTIAL_ERROR"
+
+    run = models.RebalanceRun(
+        user_id=user.id,
+        executed_at=datetime.datetime.utcnow(),
+        mode=mode,
+        trigger=trigger,
+        status=status,
+        details=json.dumps(plan, ensure_ascii=False),
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    if user.slack_webhook_url_encrypted:
+        webhook_url = security.decrypt_value(user.slack_webhook_url_encrypted)
+        if webhook_url:
+            await slack_service.send_rebalance_notification(webhook_url, mode, trigger, status, plan)
+
+    return run

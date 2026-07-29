@@ -10,6 +10,7 @@ import Analytics from './components/Analytics';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import SettingsPage from './components/SettingsPage';
+import RebalanceManager from './components/RebalanceManager';
 import { useTheme } from './theme';
 import { clearToken, getMe, getToken } from './api';
 
@@ -20,6 +21,7 @@ const VIEWS: Record<string, { title: string; subtitle: string }> = {
   Dividends: { title: 'Dividends', subtitle: '받은 배당금을 기록하고 예상 배당금을 확인하세요.' },
   Trade: { title: 'Trade', subtitle: '심볼로 종목을 조회하거나 랭킹에서 찾아 매수하세요.' },
   Analytics: { title: 'Analytics', subtitle: '자산군·섹터·전략·통화별 비중과 배당 추이를 확인하세요.' },
+  Rebalance: { title: 'Rebalance', subtitle: '종목별 목표 비중을 설정하고 자동 리밸런싱/Slack 알림을 관리하세요.' },
   Settings: { title: 'Settings', subtitle: '계정 및 토스 API 연동을 관리하세요.' },
 };
 
@@ -75,6 +77,7 @@ const App = () => {
     Dividends: <DividendManager />,
     Trade: <TradePage />,
     Analytics: <Analytics />,
+    Rebalance: <RebalanceManager />,
     Settings: <SettingsPage />,
   };
 
