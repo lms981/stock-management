@@ -6,6 +6,7 @@ import AssetManager from './components/AssetManager';
 import ExchangeManager from './components/ExchangeManager';
 import DividendManager from './components/DividendManager';
 import TradePage from './components/TradePage';
+import Analytics from './components/Analytics';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import SettingsPage from './components/SettingsPage';
@@ -18,7 +19,7 @@ const VIEWS: Record<string, { title: string; subtitle: string }> = {
   Exchange: { title: 'Exchange', subtitle: '원화/달러 환전 내역을 기록하고 잔액을 추적하세요.' },
   Dividends: { title: 'Dividends', subtitle: '받은 배당금을 기록하고 예상 배당금을 확인하세요.' },
   Trade: { title: 'Trade', subtitle: '심볼로 종목을 조회하거나 랭킹에서 찾아 매수하세요.' },
-  Analytics: { title: 'Analytics', subtitle: '준비 중입니다.' },
+  Analytics: { title: 'Analytics', subtitle: '자산군·섹터·전략·통화별 비중과 배당 추이를 확인하세요.' },
   Settings: { title: 'Settings', subtitle: '계정 및 토스 API 연동을 관리하세요.' },
 };
 
@@ -29,11 +30,6 @@ const PageHeader = ({ title, subtitle }: { title: string; subtitle: string }) =>
   </header>
 );
 
-const ComingSoon = () => (
-  <div className="bg-white dark:bg-gray-900 p-12 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm text-center text-gray-400 dark:text-gray-500">
-    준비 중인 화면입니다.
-  </div>
-);
 
 const App = () => {
   const [activeView, setActiveView] = useState('Dashboard');
@@ -78,7 +74,7 @@ const App = () => {
     Exchange: <ExchangeManager />,
     Dividends: <DividendManager />,
     Trade: <TradePage />,
-    Analytics: <ComingSoon />,
+    Analytics: <Analytics />,
     Settings: <SettingsPage />,
   };
 

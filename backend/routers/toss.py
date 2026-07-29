@@ -14,6 +14,7 @@ from toss_client import (
     get_stocks,
     get_prices,
     get_rankings,
+    get_sellable_quantity,
 )
 
 router = APIRouter()
@@ -88,6 +89,20 @@ async def read_rankings(
     name_map = {s["symbol"]: s["name"] for s in stocks_result.get("result", [])} if stocks_result.get("status") != "ERROR" else {}
 
     return [{**r, "name": name_map.get(r["symbol"], r["symbol"])} for r in rankings]
+
+
+# 특정 종목의 매도 가능 수량 조회 - 매도 주문 전 참고용
+@router.get("/sellable-quantity/{symbol}")
+async def read_sellable_quantity(symbol: str, current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="연동된 토스 계좌를 찾을 수 없습니다.")
+
+    result = await get_sellable_quantity(account_seq, symbol, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=502, detail=result.get("message", "매도 가능 수량을 가져오지 못했습니다."))
+    return result.get("result", result)
 
 
 # ============================================================

@@ -57,9 +57,9 @@ class TossTokenManager:
     def _is_expired(self) -> bool:
         return self.expires_at is None or datetime.utcnow() >= self.expires_at
 
-    async def ensure_token(self) -> Optional[str]:
-        """토큰이 없거나 만료됐으면 새로 발급받고, 토큰 값을 반환"""
-        if not self.access_token or self._is_expired():
+    async def ensure_token(self, force_refresh: bool = False) -> Optional[str]:
+        """토큰이 없거나 만료됐으면(또는 force_refresh) 새로 발급받고, 토큰 값을 반환"""
+        if force_refresh or not self.access_token or self._is_expired():
             await self.get_access_token()
         return self.access_token
 
@@ -73,58 +73,68 @@ def _manager(manager: Optional[TossTokenManager]) -> TossTokenManager:
     return manager or token_manager
 
 
+def _is_invalid_token_error(result: Dict[str, Any]) -> bool:
+    # client credentials 발급 정책상 같은 client_id로 새 토큰을 발급받으면 이전 토큰이 즉시 무효화될 수 있어서,
+    # 만료 시각과 무관하게 API가 "invalid-token"을 반환하면 캐시된 토큰을 버리고 재발급 후 한 번 재시도한다.
+    if result.get("status") != "ERROR":
+        return False
+    message = result.get("message") or ""
+    return "invalid-token" in message
+
+
+async def _authorized_request(
+    manager: Optional[TossTokenManager],
+    method: str,
+    url: str,
+    extra_headers: Optional[Dict[str, str]] = None,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """인증이 필요한 토스 API 요청 공통 처리. invalid-token 응답을 받으면 토큰을 강제로 재발급해 한 번 재시도한다."""
+    mgr = _manager(manager)
+    token = await mgr.ensure_token()
+    if not token:
+        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
+
+    headers = {"Authorization": f"Bearer {token}", **(extra_headers or {})}
+    result = await send_request(method=method, url=url, headers=headers, **kwargs)
+
+    if _is_invalid_token_error(result):
+        token = await mgr.ensure_token(force_refresh=True)
+        if not token:
+            return result
+        headers = {"Authorization": f"Bearer {token}", **(extra_headers or {})}
+        result = await send_request(method=method, url=url, headers=headers, **kwargs)
+
+    return result
+
+
 # 2. 독립된 개별 함수들
 # 모든 함수는 manager를 생략하면 전역(.env) 자격증명을 쓰고,
 # 특정 사용자의 TossTokenManager를 넘기면 그 사용자의 토스 계정으로 동작합니다.
 
 async def get_accounts(manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """토스 API를 통해 계좌 리스트를 조회합니다."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/accounts",
-        headers={"Authorization": f"Bearer {token}"}
-    )
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/api/v1/accounts")
 
 
 async def get_holdings(account_seq: str, symbol: Optional[str] = None, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """특정 계좌의 보유 종목 정보를 조회합니다."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Tossinvest-Account": account_seq
-    }
-    params = {"symbol": symbol} if symbol else None
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/holdings",
-        headers=headers,
-        params=params
+    return await _authorized_request(
+        manager,
+        "GET",
+        f"{BASE_URL}/api/v1/holdings",
+        extra_headers={"X-Tossinvest-Account": account_seq},
+        params={"symbol": symbol} if symbol else None,
     )
 
 
 async def get_buying_power(account_seq: int, currency: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """계좌의 실제 현금 기반 매수 가능 금액(예수금)을 조회합니다."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Tossinvest-Account": str(account_seq),
-    }
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/buying-power",
-        headers=headers,
+    return await _authorized_request(
+        manager,
+        "GET",
+        f"{BASE_URL}/api/v1/buying-power",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
         params={"currency": currency},
     )
 
@@ -138,10 +148,6 @@ async def get_candles(
     manager: Optional[TossTokenManager] = None,
 ) -> Dict[str, Any]:
     """종목의 캔들(OHLC) 차트 데이터를 조회합니다. 계좌 정보 없이 조회 가능."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
     params: Dict[str, Any] = {
         "symbol": symbol,
         "interval": interval,
@@ -151,40 +157,17 @@ async def get_candles(
     if before:
         params["before"] = before
 
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/candles",
-        headers={"Authorization": f"Bearer {token}"},
-        params=params
-    )
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/api/v1/candles", params=params)
 
 
 async def get_stocks(symbols: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """종목 기본 정보(이름/시장/통화/상장상태 등)를 조회합니다. symbols는 콤마로 구분, 최대 200건."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/stocks",
-        headers={"Authorization": f"Bearer {token}"},
-        params={"symbols": symbols},
-    )
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/api/v1/stocks", params={"symbols": symbols})
 
 
 async def get_prices(symbols: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """종목의 현재가를 조회합니다. symbols는 콤마로 구분, 최대 200건."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/prices",
-        headers={"Authorization": f"Bearer {token}"},
-        params={"symbols": symbols},
-    )
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/api/v1/prices", params={"symbols": symbols})
 
 
 async def get_rankings(
@@ -196,14 +179,10 @@ async def get_rankings(
     manager: Optional[TossTokenManager] = None,
 ) -> Dict[str, Any]:
     """거래대금/거래량/급등락 등 주식 랭킹을 조회합니다 (자유 텍스트 종목 검색은 토스 API에 없음 - 랭킹/정확한 심볼 조회만 지원)."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/rankings",
-        headers={"Authorization": f"Bearer {token}"},
+    return await _authorized_request(
+        manager,
+        "GET",
+        f"{BASE_URL}/api/v1/rankings",
         params={
             "type": type,
             "marketCountry": market_country,
@@ -211,6 +190,17 @@ async def get_rankings(
             "excludeInvestmentCaution": exclude_investment_caution,
             "count": min(max(count, 1), 100),
         },
+    )
+
+
+async def get_sellable_quantity(account_seq: int, symbol: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
+    """특정 종목의 매도 가능 수량을 조회합니다."""
+    return await _authorized_request(
+        manager,
+        "GET",
+        f"{BASE_URL}/api/v1/sellable-quantity",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
+        params={"symbol": symbol},
     )
 
 
@@ -234,56 +224,32 @@ async def create_order(account_seq: int, order_payload: Dict[str, Any], manager:
     order_payload 예시 (해외 소수점 시장가 매수, 금액 기반):
         {"symbol": "AAPL", "side": "BUY", "orderType": "MARKET", "orderAmount": "100.5"}
     """
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Tossinvest-Account": str(account_seq),
-    }
-
-    return await send_request(
-        method="POST",
-        url=f"{BASE_URL}/api/v1/orders",
-        headers=headers,
+    return await _authorized_request(
+        manager,
+        "POST",
+        f"{BASE_URL}/api/v1/orders",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
         json_body=order_payload,
     )
 
 
 async def cancel_order(account_seq: int, order_id: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """주문을 취소합니다."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Tossinvest-Account": str(account_seq),
-    }
-
-    return await send_request(
-        method="POST",
-        url=f"{BASE_URL}/api/v1/orders/{order_id}/cancel",
-        headers=headers,
+    return await _authorized_request(
+        manager,
+        "POST",
+        f"{BASE_URL}/api/v1/orders/{order_id}/cancel",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
     )
 
 
 async def get_order(account_seq: int, order_id: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """주문 상세(체결 여부/상태)를 조회합니다."""
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Tossinvest-Account": str(account_seq),
-    }
-
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/orders/{order_id}",
-        headers=headers,
+    return await _authorized_request(
+        manager,
+        "GET",
+        f"{BASE_URL}/api/v1/orders/{order_id}",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
     )
 
 
@@ -299,23 +265,16 @@ async def list_orders(
 
     status: "OPEN"(체결 대기 중) 또는 "CLOSED"(체결/취소/거부 완료) - Toss API 필수 파라미터.
     """
-    token = await _manager(manager).ensure_token()
-    if not token:
-        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Tossinvest-Account": str(account_seq),
-    }
     params: Dict[str, Any] = {"status": status, "limit": min(max(limit, 1), 100)}
     if symbol:
         params["symbol"] = symbol
     if cursor:
         params["cursor"] = cursor
 
-    return await send_request(
-        method="GET",
-        url=f"{BASE_URL}/api/v1/orders",
-        headers=headers,
+    return await _authorized_request(
+        manager,
+        "GET",
+        f"{BASE_URL}/api/v1/orders",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
         params=params,
     )

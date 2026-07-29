@@ -1,7 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle } from 'lucide-react';
-import { getCandles, getOrders, placeOrder, type Candle, type OrderHistoryEntry, type OrderStatus } from '../api';
+import {
+  getCandles,
+  getOrders,
+  placeOrder,
+  cancelOrder,
+  getSellableQuantity,
+  type Candle,
+  type OrderHistoryEntry,
+  type OrderStatus,
+} from '../api';
 import CandleChart from './CandleChart';
 import StockFundamentals from './StockFundamentals';
 
@@ -74,6 +83,9 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
   const [orders, setOrders] = useState<OrderHistoryEntry[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
+
+  const [sellableQuantity, setSellableQuantity] = useState<number | null>(null);
 
   const isUsAmountEligible = currency === 'USD' && orderType === 'MARKET';
 
@@ -112,6 +124,19 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
     if (orderType === 'MARKET') setPrice('');
   }, [isUsAmountEligible, orderMode, orderType]);
 
+  // 매도를 선택했을 때만 매도 가능 수량을 조회 (매수 전용 화면에서는 계좌 조회 자체가 불필요)
+  useEffect(() => {
+    if (!allowSell || side !== 'SELL') return;
+    const controller = new AbortController();
+    getSellableQuantity(symbol, controller.signal)
+      .then(res => setSellableQuantity(Number(res.sellableQuantity)))
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+        setSellableQuantity(null);
+      });
+    return () => controller.abort();
+  }, [allowSell, side, symbol]);
+
   const orderSummary = useMemo(() => {
     const parts: string[] = [symbol, side === 'BUY' ? '매수' : '매도', orderType === 'LIMIT' ? '지정가' : '시장가'];
     if (orderMode === 'amount') parts.push(`${amount || '?'} USD`);
@@ -135,7 +160,24 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
       setOrderError('지정가 주문은 가격을 입력해주세요.');
       return;
     }
+    if (side === 'SELL' && orderMode === 'quantity' && sellableQuantity != null && Number(quantity) > sellableQuantity) {
+      setOrderError(`최대 ${sellableQuantity.toLocaleString()}주까지만 매도할 수 있습니다.`);
+      return;
+    }
     setConfirming(true);
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    setCancelingId(orderId);
+    setOrdersError(null);
+    try {
+      await cancelOrder(orderId);
+      getOrders(symbol, 20).then(res => setOrders(res.orders)).catch(() => {});
+    } catch (err) {
+      setOrdersError(extractErrorMessage(err, '주문 취소에 실패했습니다.'));
+    } finally {
+      setCancelingId(null);
+    }
   };
 
   const handleSubmitOrder = async () => {
@@ -261,6 +303,15 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
                 <div>
                   <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">수량</label>
                   <input value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="10" className={inputClass} />
+                  {side === 'SELL' && sellableQuantity != null && (
+                    <button
+                      type="button"
+                      onClick={() => setQuantity(String(sellableQuantity))}
+                      className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                    >
+                      최대 {sellableQuantity.toLocaleString()}주 매도 가능
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div>
@@ -332,6 +383,7 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
                   <th className="px-2 py-2">수량/금액</th>
                   <th className="px-2 py-2">체결가</th>
                   <th className="px-2 py-2">상태</th>
+                  <th className="px-2 py-2"></th>
                 </tr>
               </thead>
               <tbody>
@@ -353,6 +405,17 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
                       <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[o.status] ?? 'bg-gray-50 dark:bg-gray-800 text-gray-500'}`}>
                         {STATUS_LABELS[o.status] ?? o.status}
                       </span>
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      {o.status === 'PENDING' && (
+                        <button
+                          onClick={() => handleCancelOrder(o.orderId)}
+                          disabled={cancelingId === o.orderId}
+                          className="px-2 py-0.5 bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 rounded text-[11px] font-medium hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 transition disabled:opacity-50"
+                        >
+                          {cancelingId === o.orderId ? '취소 중...' : '주문 취소'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

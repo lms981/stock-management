@@ -360,6 +360,19 @@ export const getOrders = (symbol?: string, limit = 20, signal?: AbortSignal) =>
     .get<OrderHistoryResponse>(`${API_BASE}/toss/orders`, { params: { symbol, limit }, signal })
     .then(res => res.data);
 
+// ⚠️ 실제 토스 계좌의 대기 중인 주문을 취소하는 민감한 API입니다.
+export const cancelOrder = (orderId: string) =>
+  axios.post(`${API_BASE}/toss/orders/${encodeURIComponent(orderId)}/cancel`).then(res => res.data);
+
+export interface SellableQuantity {
+  sellableQuantity: string;
+}
+
+export const getSellableQuantity = (symbol: string, signal?: AbortSignal) =>
+  axios
+    .get<SellableQuantity>(`${API_BASE}/toss/sellable-quantity/${encodeURIComponent(symbol)}`, { signal })
+    .then(res => res.data);
+
 export interface DividendEntry {
   symbol: string;
   date: string;
