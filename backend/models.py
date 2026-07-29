@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey
 from sqlalchemy.sql import func
 from database import Base
 import datetime
@@ -174,3 +174,38 @@ class RebalanceRun(Base):
     trigger = Column(String, nullable=False)  # SCHEDULED, MANUAL
     status = Column(String, nullable=False)   # NO_ACTION, NOTIFIED, EXECUTED, PARTIAL_ERROR, ERROR
     details = Column(String, nullable=False)  # JSON 직렬화된 종목별 계획/실행결과 리스트
+
+
+# 종목별 자동매수(DCA) 플랜
+class AutoBuyPlan(Base):
+    __tablename__ = "auto_buy_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False, default=1)
+    symbol = Column(String, nullable=False)
+    name = Column(String, nullable=True)
+    buy_mode = Column(String, nullable=False)          # AMOUNT(금액/소수점), QUANTITY(수량/정수주)
+    amount_usd = Column(Float, nullable=True)           # AMOUNT 모드 (해외주식 소수점은 달러 기준)
+    quantity = Column(Float, nullable=True)              # QUANTITY 모드
+    frequency = Column(String, nullable=False)           # DAILY, WEEKLY, MONTHLY, CUSTOM_DAYS
+    weekday = Column(Integer, nullable=True)              # WEEKLY: 0=월 ... 6=일
+    day_of_month = Column(Integer, nullable=True)         # MONTHLY: 1~31 (짧은 달은 말일로 클램프)
+    interval_days = Column(Integer, nullable=True)        # CUSTOM_DAYS: N일마다
+    schedule_time = Column(String, nullable=False)         # "HH:MM" (KST)
+    split_fee_free = Column(Boolean, default=False)        # AMOUNT 모드에서만 의미 있음 (9.9달러 이하로 분할)
+    enabled = Column(Boolean, default=True)
+    last_run_date = Column(String, nullable=True)           # "YYYY-MM-DD" 내부 중복실행 방지용
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+# 자동매수 실행 이력
+class AutoBuyRun(Base):
+    __tablename__ = "auto_buy_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False, default=1)
+    plan_id = Column(Integer, index=True, nullable=False)
+    executed_at = Column(DateTime, default=datetime.datetime.utcnow)
+    trigger = Column(String, nullable=False)    # SCHEDULED, MANUAL
+    status = Column(String, nullable=False)     # SUCCESS, PARTIAL_ERROR, SKIPPED_OFF_HOURS, SKIPPED_HOLIDAY, SKIPPED_INSUFFICIENT_BALANCE, ERROR
+    details = Column(String, nullable=False)    # JSON 직렬화된 개별 주문(분할 포함) 목록

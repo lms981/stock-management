@@ -42,16 +42,51 @@ def _format_message(mode: str, trigger: str, status: str, items: List[Dict[str, 
     return "\n".join(lines)
 
 
-async def send_rebalance_notification(webhook_url: str, mode: str, trigger: str, status: str, items: List[Dict[str, Any]]) -> None:
-    """슬랙 인커밍 웹훅으로 리밸런싱 결과를 알린다. 실패해도 리밸런싱 흐름 자체는 막지 않고 로그만 남긴다.
+async def _post_to_webhook(webhook_url: str, text: str, context: str) -> None:
+    """슬랙 인커밍 웹훅으로 메시지를 보낸다. 실패해도 호출한 흐름 자체는 막지 않고 로그만 남긴다.
 
     슬랙 웹훅은 성공 시 JSON이 아니라 평문 "ok"를 반환하므로, JSON 파싱을 전제로 하는
     공용 http_utils.send_request 대신 httpx를 직접 사용한다.
     """
-    text = _format_message(mode, trigger, status, items)
     try:
         async with httpx.AsyncClient() as client:
             response = await client.post(webhook_url, json={"text": text}, timeout=5.0)
             response.raise_for_status()
     except httpx.HTTPError as e:
-        logger.warning(f"[Slack] 리밸런싱 알림 전송 실패: {e}")
+        logger.warning(f"[Slack] {context} 알림 전송 실패: {e}")
+
+
+async def send_rebalance_notification(webhook_url: str, mode: str, trigger: str, status: str, items: List[Dict[str, Any]]) -> None:
+    text = _format_message(mode, trigger, status, items)
+    await _post_to_webhook(webhook_url, text, "리밸런싱")
+
+
+AUTOBUY_STATUS_LABELS = {
+    "SUCCESS": "매수 완료",
+    "PARTIAL_ERROR": "일부 실패",
+    "ERROR": "실패",
+    "SKIPPED_HOLIDAY": "휴장일 스킵",
+    "SKIPPED_OFF_HOURS": "정규장 시간 아님",
+    "SKIPPED_INSUFFICIENT_BALANCE": "잔고 부족 스킵",
+}
+
+
+def _format_autobuy_message(symbol: str, name: str, status: str, items: List[Dict[str, Any]]) -> str:
+    lines = [
+        f"*자동매수 실행* — {name or symbol}({symbol})",
+        f"상태: {AUTOBUY_STATUS_LABELS.get(status, status)}",
+    ]
+    for item in items:
+        piece = f"{item['amount']}달러" if "amount" in item else f"{item['quantity']}주"
+        line = f"- {piece}"
+        if item.get("orderId"):
+            line += f" ✅ 주문번호 {item['orderId']}"
+        if item.get("error"):
+            line += f" ⚠️ 실패: {item['error']}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+async def send_autobuy_notification(webhook_url: str, symbol: str, name: str, status: str, items: List[Dict[str, Any]]) -> None:
+    text = _format_autobuy_message(symbol, name, status, items)
+    await _post_to_webhook(webhook_url, text, "자동매수")

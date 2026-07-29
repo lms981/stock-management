@@ -622,3 +622,68 @@ export const runRebalanceNow = () =>
 
 export const getRebalanceRuns = (limit = 20) =>
   axios.get<RebalanceRunEntry[]>(`${API_BASE}/rebalance/runs`, { params: { limit } }).then(res => res.data);
+
+// 자동매수(DCA) - 종목별로 정해진 주기/시각에 자동으로 매수
+export type AutoBuyMode = 'AMOUNT' | 'QUANTITY';
+export type AutoBuyFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'CUSTOM_DAYS';
+
+export interface AutoBuyPlan {
+  id: number;
+  symbol: string;
+  name: string | null;
+  buyMode: AutoBuyMode;
+  amountUsd: number | null;
+  quantity: number | null;
+  frequency: AutoBuyFrequency;
+  weekday: number | null; // 0=월 ... 6=일
+  dayOfMonth: number | null;
+  intervalDays: number | null;
+  scheduleTime: string; // "HH:MM"
+  splitFeeFree: boolean;
+  enabled: boolean;
+  lastRunDate: string | null;
+  createdAt: string;
+}
+
+export interface AutoBuyPlanInput {
+  symbol: string;
+  name?: string;
+  buyMode: AutoBuyMode;
+  amountUsd?: number;
+  quantity?: number;
+  frequency: AutoBuyFrequency;
+  weekday?: number;
+  dayOfMonth?: number;
+  intervalDays?: number;
+  scheduleTime: string;
+  splitFeeFree?: boolean;
+  enabled?: boolean;
+}
+
+export const getAutoBuyPlans = () =>
+  axios.get<AutoBuyPlan[]>(`${API_BASE}/autobuy/plans`).then(res => res.data);
+
+export const createAutoBuyPlan = (payload: AutoBuyPlanInput) =>
+  axios.post<AutoBuyPlan>(`${API_BASE}/autobuy/plans`, payload).then(res => res.data);
+
+export const updateAutoBuyPlan = (id: number, payload: AutoBuyPlanInput) =>
+  axios.put<AutoBuyPlan>(`${API_BASE}/autobuy/plans/${id}`, payload).then(res => res.data);
+
+export const deleteAutoBuyPlan = (id: number) =>
+  axios.delete(`${API_BASE}/autobuy/plans/${id}`);
+
+// ⚠️ 실제 토스 계좌에 매수 주문이 나가는 민감한 API입니다.
+export interface AutoBuyRunEntry {
+  id: number;
+  planId: number;
+  executedAt: string;
+  trigger: 'SCHEDULED' | 'MANUAL';
+  status: 'SUCCESS' | 'PARTIAL_ERROR' | 'ERROR' | 'SKIPPED_HOLIDAY' | 'SKIPPED_OFF_HOURS' | 'SKIPPED_INSUFFICIENT_BALANCE';
+  details: { amount?: number; quantity?: number; orderId?: string; error?: string }[];
+}
+
+export const runAutoBuyPlanNow = (id: number) =>
+  axios.post<AutoBuyRunEntry>(`${API_BASE}/autobuy/plans/${id}/run`).then(res => res.data);
+
+export const getAutoBuyRuns = (planId?: number, limit = 20) =>
+  axios.get<AutoBuyRunEntry[]>(`${API_BASE}/autobuy/runs`, { params: { plan_id: planId, limit } }).then(res => res.data);

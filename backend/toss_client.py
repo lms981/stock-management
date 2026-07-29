@@ -247,6 +247,15 @@ async def get_orderbook(symbol: str, manager: Optional[TossTokenManager] = None)
     return await _authorized_request(manager, "GET", f"{BASE_URL}/api/v1/orderbook", params={"symbol": symbol})
 
 
+async def get_us_market_calendar(date: Optional[str] = None, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
+    """미국 시장의 dayMarket/preMarket/regularMarket/afterMarket 운영시간(KST)을 조회합니다.
+    휴장일이면 4개 세션이 모두 null. date 미지정 시 오늘(미국 현지 기준) 기준으로 전일/당일/익일 정보를 반환합니다."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/api/v1/market-calendar/US",
+        params={"date": date} if date else None,
+    )
+
+
 async def get_primary_account_seq(manager: Optional[TossTokenManager] = None) -> Optional[int]:
     """계좌가 여러 개일 수 있으나, 이 앱은 단일 계좌 기준으로 동작하므로 첫 번째 계좌를 사용합니다.
 

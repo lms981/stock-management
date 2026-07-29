@@ -7,6 +7,7 @@ import {
   Search,
   BarChart3,
   RefreshCw,
+  Repeat,
   Settings,
   ChevronRight,
   User,
@@ -39,6 +40,7 @@ const menuItems = [
   { icon: <Search size={20} />, label: 'Trade' },
   { icon: <BarChart3 size={20} />, label: 'Analytics' },
   { icon: <RefreshCw size={20} />, label: 'Rebalance' },
+  { icon: <Repeat size={20} />, label: 'Auto Buy' },
   { icon: <Settings size={20} />, label: 'Settings' },
 ];
 

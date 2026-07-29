@@ -16,6 +16,7 @@ import {
   type RebalanceRunEntry,
   type AssetSummary,
 } from '../api';
+import SymbolAutocompleteInput from './SymbolAutocompleteInput';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -66,9 +67,8 @@ const RebalanceManager: React.FC = () => {
   const [targetsSaving, setTargetsSaving] = useState(false);
   const [targetsError, setTargetsError] = useState<string | null>(null);
 
-  // 종목코드 자동완성 - 새 API 호출 없이 보유 종목(My Stocks) 목록에서만 후보를 찾는다
+  // 종목코드 자동완성용 - 새 API 호출 없이 보유 종목(My Stocks) 목록만 SymbolAutocompleteInput에 전달
   const [heldAssets, setHeldAssets] = useState<AssetSummary[]>([]);
-  const [suggestOpenIdx, setSuggestOpenIdx] = useState<number | null>(null);
 
   // 지금 확인하기
   const [confirming, setConfirming] = useState(false);
@@ -118,14 +118,6 @@ const RebalanceManager: React.FC = () => {
     fetchRuns();
     getAssets().then(setHeldAssets).catch(() => {});
   }, []);
-
-  const getSuggestions = (query: string) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return heldAssets
-      .filter(a => a.symbol.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
-      .slice(0, 8);
-  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -345,38 +337,14 @@ const RebalanceManager: React.FC = () => {
                     const known = targets.find(t => t.symbol === row.symbol.trim().toUpperCase());
                     return (
                       <tr key={idx} className="border-b border-gray-50 dark:border-gray-800/60">
-                        <td className="px-2 py-2 relative">
-                          <input
+                        <td className="px-2 py-2">
+                          <SymbolAutocompleteInput
                             value={row.symbol}
-                            onChange={e => {
-                              handleRowChange(idx, 'symbol', e.target.value);
-                              setSuggestOpenIdx(idx);
-                            }}
-                            onFocus={() => setSuggestOpenIdx(idx)}
-                            onBlur={() => setTimeout(() => setSuggestOpenIdx(null), 150)}
+                            onChange={v => handleRowChange(idx, 'symbol', v)}
+                            assets={heldAssets}
                             placeholder="AAPL"
-                            autoComplete="off"
                             className={inputClass}
                           />
-                          {suggestOpenIdx === idx && getSuggestions(row.symbol).length > 0 && (
-                            <ul className="absolute z-10 mt-1 w-64 max-h-56 overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg text-sm">
-                              {getSuggestions(row.symbol).map(a => (
-                                <li key={a.symbol}>
-                                  <button
-                                    type="button"
-                                    onMouseDown={() => {
-                                      handleRowChange(idx, 'symbol', a.symbol);
-                                      setSuggestOpenIdx(null);
-                                    }}
-                                    className="w-full text-left px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
-                                  >
-                                    <span className="font-medium text-gray-900 dark:text-gray-100">{a.symbol}</span>
-                                    <span className="text-gray-400 dark:text-gray-500 ml-2">{a.name}</span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
                         </td>
                         <td className="px-2 py-2">
                           <input

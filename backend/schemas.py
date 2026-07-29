@@ -301,3 +301,63 @@ class RebalanceRunEntry(BaseModel):
     trigger: str
     status: str
     details: List[dict]
+
+# 자동매수(DCA) 플랜 생성/수정 요청 타입 - PUT도 동일한 형태로 전체 교체
+class AutoBuyPlanCreate(BaseModel):
+    symbol: str = Field(..., min_length=1)
+    name: Optional[str] = None
+    buyMode: str = Field(..., pattern="^(AMOUNT|QUANTITY)$")
+    amountUsd: Optional[float] = Field(None, gt=0)   # AMOUNT 모드 (해외주식 소수점은 달러 기준)
+    quantity: Optional[float] = Field(None, gt=0)     # QUANTITY 모드
+    frequency: str = Field(..., pattern="^(DAILY|WEEKLY|MONTHLY|CUSTOM_DAYS)$")
+    weekday: Optional[int] = Field(None, ge=0, le=6)   # WEEKLY: 0=월 ... 6=일
+    dayOfMonth: Optional[int] = Field(None, ge=1, le=31)  # MONTHLY
+    intervalDays: Optional[int] = Field(None, ge=1)        # CUSTOM_DAYS
+    scheduleTime: str = Field(..., pattern="^([01]\\d|2[0-3]):[0-5]\\d$")  # "HH:MM" (KST)
+    splitFeeFree: bool = False  # AMOUNT 모드에서만 의미 있음 (9.9달러 이하로 분할)
+    enabled: bool = True
+
+    @model_validator(mode="after")
+    def check_shape(self):
+        if self.buyMode == "AMOUNT" and not self.amountUsd:
+            raise ValueError("AMOUNT 모드는 amountUsd가 필수입니다.")
+        if self.buyMode == "QUANTITY" and not self.quantity:
+            raise ValueError("QUANTITY 모드는 quantity가 필수입니다.")
+        if self.buyMode == "QUANTITY" and self.splitFeeFree:
+            raise ValueError("수수료 분할 매수는 금액(AMOUNT) 모드에서만 사용할 수 있습니다.")
+        if self.frequency == "WEEKLY" and self.weekday is None:
+            raise ValueError("WEEKLY 주기는 weekday가 필수입니다.")
+        if self.frequency == "MONTHLY" and self.dayOfMonth is None:
+            raise ValueError("MONTHLY 주기는 dayOfMonth가 필수입니다.")
+        if self.frequency == "CUSTOM_DAYS" and not self.intervalDays:
+            raise ValueError("CUSTOM_DAYS 주기는 intervalDays가 필수입니다.")
+        return self
+
+class AutoBuyPlanUpdate(AutoBuyPlanCreate):
+    pass
+
+class AutoBuyPlanResponse(BaseModel):
+    id: int
+    symbol: str
+    name: Optional[str] = None
+    buyMode: str
+    amountUsd: Optional[float] = None
+    quantity: Optional[float] = None
+    frequency: str
+    weekday: Optional[int] = None
+    dayOfMonth: Optional[int] = None
+    intervalDays: Optional[int] = None
+    scheduleTime: str
+    splitFeeFree: bool
+    enabled: bool
+    lastRunDate: Optional[str] = None
+    createdAt: datetime
+
+# 자동매수 실행 이력 - details는 DB에 JSON 문자열로 저장되어 있어 라우터에서 json.loads 후 채워 넣는다
+class AutoBuyRunEntry(BaseModel):
+    id: int
+    planId: int
+    executedAt: datetime
+    trigger: str
+    status: str
+    details: List[dict]
