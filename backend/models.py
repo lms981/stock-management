@@ -113,6 +113,15 @@ class IndexHistoryCache(Base):
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
 
+class FmpDataCache(Base):
+    __tablename__ = "fmp_data_cache"
+
+    kind = Column(String, primary_key=True)     # dividends, earnings
+    symbol = Column(String, primary_key=True)
+    data = Column(String, nullable=False)        # JSON으로 직렬화된 FMP 응답 (available 여부 포함)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
 class PortfolioAiAnalysis(Base):
     __tablename__ = "portfolio_ai_analysis"
 

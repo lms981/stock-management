@@ -320,7 +320,7 @@ const AssetManager: React.FC = () => {
               {syncing ? '동기화 중...' : '토스 동기화'}
             </button>
             <button
-              onClick={fetchAssets}
+              onClick={() => fetchAssets()}
               className="px-3 py-1 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition"
             >
               새로고침

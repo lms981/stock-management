@@ -81,13 +81,13 @@ def update_classification(symbol: str, payload: schemas.ClassificationUpdate, db
 
 # 배당(분배금) 내역 - ETF는 FMP 무료 플랜에서 제공하지 않아 available=false로 응답
 @router.get("/dividends/{symbol}")
-async def read_dividends(symbol: str):
-    return await market_data_service.get_dividends(symbol)
+async def read_dividends(symbol: str, db: Session = Depends(get_db)):
+    return await market_data_service.get_dividends(db, symbol)
 
 # 실적 발표 이력 + 다가오는 실적 발표일
 @router.get("/earnings/{symbol}")
-async def read_earnings(symbol: str):
-    return await market_data_service.get_earnings(symbol)
+async def read_earnings(symbol: str, db: Session = Depends(get_db)):
+    return await market_data_service.get_earnings(db, symbol)
 
 # 주요 지수(S&P500, 나스닥종합) 일봉 차트 - 실제 선물/분봉 데이터는 현재 FMP 플랜에서 제공되지 않아
 # 기초 지수의 일봉 데이터로 대체 제공 (하루 단위로 DB에 캐싱해서 매 요청마다 FMP를 호출하지 않음)
