@@ -25,7 +25,9 @@ const extractErrorMessage = (err: unknown, fallback: string) => {
 };
 
 const formatByCurrency = (value: number, currency: Currency) =>
-  `${currency === 'USD' ? '$' : '₩'}${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  currency === 'USD'
+    ? `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+    : `₩${Math.trunc(value).toLocaleString()}`;
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -59,6 +61,22 @@ const ExchangeManager: React.FC = () => {
     if (!amt || !r) return 0;
     return direction === 'KRW_TO_USD' ? amt / r : amt * r;
   }, [amount, rate, direction]);
+
+  // 방향별 금액가중평균 환율 = 총 KRW / 총 USD (거래 규모가 큰 환전이 평균에 더 크게 반영됨)
+  const exchangeStats = useMemo(() => {
+    const krwToUsd = history.filter(h => h.from_currency === 'KRW');
+    const usdToKrw = history.filter(h => h.from_currency === 'USD');
+
+    const krwToUsdTotalKrw = krwToUsd.reduce((sum, h) => sum + h.from_amount, 0);
+    const krwToUsdTotalUsd = krwToUsd.reduce((sum, h) => sum + h.to_amount, 0);
+    const usdToKrwTotalUsd = usdToKrw.reduce((sum, h) => sum + h.from_amount, 0);
+    const usdToKrwTotalKrw = usdToKrw.reduce((sum, h) => sum + h.to_amount, 0);
+
+    return {
+      avgRateKrwToUsd: krwToUsdTotalUsd > 0 ? krwToUsdTotalKrw / krwToUsdTotalUsd : null,
+      avgRateUsdToKrw: usdToKrwTotalUsd > 0 ? usdToKrwTotalKrw / usdToKrwTotalUsd : null,
+    };
+  }, [history]);
 
   const fetchAll = async () => {
     setLoading(true);
@@ -333,6 +351,31 @@ const ExchangeManager: React.FC = () => {
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">환전 기록</h3>
         <p className="text-xs text-gray-400 dark:text-gray-500 mb-6">삭제해도 KRW/USD 잔액은 자동으로 되돌아가지 않습니다. 필요하면 위 "보유 현금 설정"에서 직접 조정해주세요.</p>
+
+        {balance && history.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+            <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">총 환전액 (원→달러)</p>
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{formatByCurrency(balance.total_krw_withdraw, 'KRW')}</p>
+            </div>
+            <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">총 환전액 (달러→원)</p>
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{formatByCurrency(balance.total_krw_deposit, 'KRW')}</p>
+            </div>
+            <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">평균환율 (원→달러)</p>
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                {exchangeStats.avgRateKrwToUsd != null ? exchangeStats.avgRateKrwToUsd.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '-'}
+              </p>
+            </div>
+            <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">평균환율 (달러→원)</p>
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                {exchangeStats.avgRateUsdToKrw != null ? exchangeStats.avgRateUsdToKrw.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '-'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {loading && <div className="p-8 text-gray-500 dark:text-gray-400 text-sm">불러오는 중...</div>}
 

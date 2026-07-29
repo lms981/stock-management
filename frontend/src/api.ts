@@ -225,6 +225,18 @@ export const getCandles = (symbol: string, interval: '1m' | '1d' = '1d', count =
     })
     .then(res => res.data);
 
+// 주요 지수(S&P500, 나스닥종합) 일봉 차트 - 실제 선물/분봉은 현재 FMP 플랜에서 미제공이라 지수로 대체
+export type MarketIndex = 'SP500' | 'NASDAQ';
+
+export interface IndexHistoryResponse {
+  available: boolean;
+  reason?: 'NO_API_KEY' | 'PREMIUM_REQUIRED' | 'UNAVAILABLE' | 'UNKNOWN_INDEX';
+  candles: Candle[];
+}
+
+export const getIndexHistory = (index: MarketIndex) =>
+  axios.get<IndexHistoryResponse>(`${API_BASE}/portfolio/index-history/${index}`).then(res => res.data);
+
 // ⚠️ 실제 매수/매도를 실행하는 민감한 API입니다. 호출 전 반드시 값을 다시 확인하세요.
 export interface OrderCreateInput {
   symbol: string;
@@ -335,3 +347,35 @@ export interface EarningsResponse {
 
 export const getEarnings = (symbol: string) =>
   axios.get<EarningsResponse>(`${API_BASE}/portfolio/earnings/${encodeURIComponent(symbol)}`).then(res => res.data);
+
+// 실제로 받은 배당금 기록
+export interface DividendHistoryEntry {
+  id: number;
+  symbol: string;
+  name: string | null;
+  amount: number;
+  currency: Currency;
+  shares: number | null;
+  paid_at: string;
+  memo: string | null;
+  created_at: string;
+}
+
+export interface DividendHistoryInput {
+  symbol: string;
+  name?: string;
+  amount: number;
+  currency: Currency;
+  shares?: number;
+  paid_at: string;
+  memo?: string;
+}
+
+export const getDividendHistory = () =>
+  axios.get<DividendHistoryEntry[]>(`${API_BASE}/dividend/history`).then(res => res.data);
+
+export const addDividendHistory = (payload: DividendHistoryInput) =>
+  axios.post<DividendHistoryEntry>(`${API_BASE}/dividend/history`, payload).then(res => res.data);
+
+export const deleteDividendHistory = (id: number) =>
+  axios.delete(`${API_BASE}/dividend/history/${id}`);

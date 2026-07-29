@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Path
 from sqlalchemy.orm import Session
 from typing import List
 from database import get_db
@@ -88,5 +88,11 @@ async def read_dividends(symbol: str):
 @router.get("/earnings/{symbol}")
 async def read_earnings(symbol: str):
     return await market_data_service.get_earnings(symbol)
+
+# 주요 지수(S&P500, 나스닥종합) 일봉 차트 - 실제 선물/분봉 데이터는 현재 FMP 플랜에서 제공되지 않아
+# 기초 지수의 일봉 데이터로 대체 제공 (하루 단위로 DB에 캐싱해서 매 요청마다 FMP를 호출하지 않음)
+@router.get("/index-history/{index}")
+async def read_index_history(index: str = Path(..., pattern="^(SP500|NASDAQ)$"), db: Session = Depends(get_db)):
+    return await market_data_service.get_index_history(db, index)
 
 

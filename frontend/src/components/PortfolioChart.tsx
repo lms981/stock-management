@@ -13,7 +13,9 @@ interface Props {
 }
 
 const formatAmount = (value: number, currency: string) =>
-  `${currency === 'USD' ? '$' : '₩'}${Math.round(value).toLocaleString()}`;
+  currency === 'USD'
+    ? `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+    : `₩${Math.trunc(value).toLocaleString()}`;
 
 // 보유 종목이 많을 때 파이 차트는 8조각을 넘으면 식별이 어려워지므로,
 // 비중 상위 종목은 개별 막대로, 나머지는 "기타"로 묶어 보여준다 (dataviz: 순차 색상 1개 톤).

@@ -88,3 +88,26 @@ class ExchangeHistory(Base):
     to_amount = Column(Float, nullable=False)          # 받은 금액
     exchange_rate = Column(Float, nullable=False)      # 적용 환율
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class DividendHistory(Base):
+    __tablename__ = "dividend_histories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False, default=1)
+    symbol = Column(String, index=True, nullable=False)
+    name = Column(String, nullable=True)
+    amount = Column(Float, nullable=False)          # 실수령 배당금
+    currency = Column(String(10), nullable=False, default="KRW")
+    shares = Column(Float, nullable=True)            # 지급 시점 보유 수량 (참고용, 선택 입력)
+    paid_at = Column(DateTime, nullable=False)        # 배당 지급일
+    memo = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class IndexHistoryCache(Base):
+    __tablename__ = "index_history_cache"
+
+    index = Column(String, primary_key=True)   # SP500, NASDAQ
+    data = Column(String, nullable=False)       # JSON으로 직렬화된 캔들 리스트
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

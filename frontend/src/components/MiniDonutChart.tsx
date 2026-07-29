@@ -26,7 +26,9 @@ const OTHER_CLASS = 'stroke-[#c3c2b7] dark:stroke-[#52514e]';
 const SWATCH_STYLE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#4a3aa7'];
 
 const formatAmount = (value: number, currency: string) =>
-  `${currency === 'USD' ? '$' : '₩'}${Math.round(value).toLocaleString()}`;
+  currency === 'USD'
+    ? `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+    : `₩${Math.trunc(value).toLocaleString()}`;
 
 const R = 54;
 const CIRCUMFERENCE = 2 * Math.PI * R;

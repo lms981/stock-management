@@ -12,8 +12,9 @@ import {
 } from '../api';
 import PortfolioChart from './PortfolioChart';
 import MiniDonutChart from './MiniDonutChart';
+import MarketIndices from './MarketIndices';
 
-const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.round(Math.abs(value)).toLocaleString()}`;
+const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.trunc(Math.abs(value)).toLocaleString()}`;
 const formatUSD = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
 const StatTile: React.FC<{
@@ -202,6 +203,8 @@ const Dashboard: React.FC = () => {
               <MiniDonutChart data={chartData} currency="KRW" maxSlices={5} />
             </div>
           </div>
+
+          <MarketIndices />
         </>
       )}
     </div>

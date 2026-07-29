@@ -8,7 +8,11 @@ interface Props {
 }
 
 const formatMoney = (v: number | null, currency: string) =>
-  v == null ? '-' : `${currency === 'USD' ? '$' : '₩'}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  v == null
+    ? '-'
+    : currency === 'USD'
+      ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+      : `₩${Math.trunc(v).toLocaleString()}`;
 
 const StockFundamentals: React.FC<Props> = ({ symbol, currency }) => {
   const [dividends, setDividends] = useState<DividendsResponse | null>(null);

@@ -9,7 +9,7 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 
 from fastapi import Depends
 from database import engine, Base, run_startup_migrations
-from routers import portfolio, toss, exchange, auth
+from routers import portfolio, toss, exchange, auth, dividend
 from services.auth_service import get_current_user
 ...
 # Create tables
@@ -39,6 +39,7 @@ _auth_dep = [Depends(get_current_user)]
 app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"], dependencies=_auth_dep)
 app.include_router(toss.router, prefix="/api/v1/toss", tags=["toss"], dependencies=_auth_dep)
 app.include_router(exchange.router, dependencies=_auth_dep)
+app.include_router(dividend.router, dependencies=_auth_dep)
 
 @app.get("/")
 def read_root():

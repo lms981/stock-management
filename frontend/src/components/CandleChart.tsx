@@ -52,8 +52,11 @@ const CandleChart: React.FC<Props> = ({ candles, currency = 'USD' }) => {
   };
 
   const hovered = hoverIdx !== null ? data[hoverIdx] : null;
-  const formatPrice = (v: number) =>
-    `${currency === 'USD' ? '$' : '₩'}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const formatPrice = (v: number) => {
+    if (currency === 'USD') return `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+    if (currency === 'INDEX') return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return `₩${Math.trunc(v).toLocaleString()}`;
+  };
   const formatDate = (ts: string) => new Date(ts).toLocaleDateString();
 
   return (

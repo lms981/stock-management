@@ -182,3 +182,28 @@ class UserProfileResponse(BaseModel):
 class TossCredentialsUpdate(BaseModel):
     toss_client_id: str = Field(..., min_length=1)
     toss_api_key: str = Field(..., min_length=1)
+
+# 배당금 수령 기록 등록 요청 타입
+class DividendHistoryCreate(BaseModel):
+    symbol: str = Field(..., min_length=1)
+    name: Optional[str] = None
+    amount: float = Field(..., gt=0)
+    currency: str = Field("KRW", pattern="^(KRW|USD)$")
+    shares: Optional[float] = Field(None, gt=0)
+    paid_at: datetime
+    memo: Optional[str] = None
+
+# 배당금 수령 기록 응답 타입
+class DividendHistoryResponse(BaseModel):
+    id: int
+    symbol: str
+    name: Optional[str] = None
+    amount: float
+    currency: str
+    shares: Optional[float] = None
+    paid_at: datetime
+    memo: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

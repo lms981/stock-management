@@ -4,7 +4,7 @@ from typing import List, Optional
 import models
 import schemas
 from services.portfolio_service import sync_toss_portfolio
-from services import fx_service, classification_service, exchange_service
+from services import fx_service, classification_service
 from toss_client import TossTokenManager
 
 
@@ -104,9 +104,6 @@ async def db_sync_toss_portfolio(db: Session, user_id: int = 1, manager: Optiona
             db.add(new_asset)
 
     db.commit()
-
-    # 보유 종목뿐 아니라 실제 예수금(현금)도 함께 동기화
-    await exchange_service.sync_cash_from_toss(db, user_id, manager=manager)
 
     return {"status": "SUCCESS", "message": "동기화 완료"}
 
