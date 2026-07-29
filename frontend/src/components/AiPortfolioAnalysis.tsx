@@ -109,7 +109,7 @@ const AiPortfolioAnalysis: React.FC = () => {
         <>
           <AnalysisContent content={analysis.content} />
           {analysis.generatedAt && (
-            <p className="text-xs text-gray-300 dark:text-gray-600 mt-4">{new Date(analysis.generatedAt).toLocaleString()} 기준</p>
+            <p className="text-xs text-gray-300 dark:text-gray-600 mt-4">{new Date(`${analysis.generatedAt}Z`).toLocaleString()} 기준</p>
           )}
         </>
       )}

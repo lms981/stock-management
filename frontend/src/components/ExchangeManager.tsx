@@ -399,7 +399,7 @@ const ExchangeManager: React.FC = () => {
               <tbody>
                 {history.map(h => (
                   <tr key={h.id} className="border-b border-gray-50 dark:border-gray-800/60">
-                    <td className="px-4 py-4 text-gray-500 dark:text-gray-400">{new Date(h.created_at).toLocaleString()}</td>
+                    <td className="px-4 py-4 text-gray-500 dark:text-gray-400">{new Date(`${h.created_at}Z`).toLocaleString()}</td>
                     <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
                       {h.from_currency} → {h.to_currency}
                     </td>
