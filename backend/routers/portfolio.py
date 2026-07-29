@@ -4,7 +4,7 @@ from typing import List
 from database import get_db
 import schemas, services, models
 
-from services import db_portfolio_service, classification_service, market_data_service, auth_service
+from services import db_portfolio_service, classification_service, market_data_service, auth_service, ai_service
 
 router = APIRouter()
 
@@ -94,5 +94,14 @@ async def read_earnings(symbol: str):
 @router.get("/index-history/{index}")
 async def read_index_history(index: str = Path(..., pattern="^(SP500|NASDAQ)$"), db: Session = Depends(get_db)):
     return await market_data_service.get_index_history(db, index)
+
+# AI(Gemini) 포트폴리오 분석 - 참고용 코멘터리이며 투자 자문이 아님. 사용자가 버튼을 눌렀을 때만 새로 생성됨
+@router.get("/ai-analysis", response_model=schemas.PortfolioAiAnalysisResponse)
+async def read_ai_analysis(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return await ai_service.get_latest_analysis(db, user_id=current_user.id)
+
+@router.post("/ai-analysis", response_model=schemas.PortfolioAiAnalysisResponse)
+async def create_ai_analysis(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return await ai_service.generate_analysis(db, user_id=current_user.id)
 
 

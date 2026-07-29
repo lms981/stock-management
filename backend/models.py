@@ -111,3 +111,11 @@ class IndexHistoryCache(Base):
     index = Column(String, primary_key=True)   # SP500, NASDAQ
     data = Column(String, nullable=False)       # JSON으로 직렬화된 캔들 리스트
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class PortfolioAiAnalysis(Base):
+    __tablename__ = "portfolio_ai_analysis"
+
+    user_id = Column(Integer, primary_key=True)
+    content = Column(String, nullable=False)     # Gemini가 생성한 분석 텍스트
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

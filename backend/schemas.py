@@ -183,6 +183,12 @@ class TossCredentialsUpdate(BaseModel):
     toss_client_id: str = Field(..., min_length=1)
     toss_api_key: str = Field(..., min_length=1)
 
+# AI(Gemini) 포트폴리오 분석 응답 타입 - 참고용 코멘터리이며 투자 자문이 아님
+class PortfolioAiAnalysisResponse(BaseModel):
+    available: bool
+    content: Optional[str] = None
+    generatedAt: Optional[datetime] = None
+
 # 배당금 수령 기록 등록 요청 타입
 class DividendHistoryCreate(BaseModel):
     symbol: str = Field(..., min_length=1)

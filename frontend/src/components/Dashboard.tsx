@@ -13,6 +13,7 @@ import {
 import PortfolioChart from './PortfolioChart';
 import MiniDonutChart from './MiniDonutChart';
 import MarketIndices from './MarketIndices';
+import AiPortfolioAnalysis from './AiPortfolioAnalysis';
 
 const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.trunc(Math.abs(value)).toLocaleString()}`;
 const formatUSD = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -205,6 +206,7 @@ const Dashboard: React.FC = () => {
           </div>
 
           <MarketIndices />
+          <AiPortfolioAnalysis />
         </>
       )}
     </div>

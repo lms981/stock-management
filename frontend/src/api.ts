@@ -237,6 +237,19 @@ export interface IndexHistoryResponse {
 export const getIndexHistory = (index: MarketIndex) =>
   axios.get<IndexHistoryResponse>(`${API_BASE}/portfolio/index-history/${index}`).then(res => res.data);
 
+// AI(Gemini) 포트폴리오 분석 - 참고용 코멘터리이며 투자 자문이 아님
+export interface PortfolioAiAnalysis {
+  available: boolean;
+  content?: string;
+  generatedAt?: string;
+}
+
+export const getAiAnalysis = () =>
+  axios.get<PortfolioAiAnalysis>(`${API_BASE}/portfolio/ai-analysis`).then(res => res.data);
+
+export const generateAiAnalysis = () =>
+  axios.post<PortfolioAiAnalysis>(`${API_BASE}/portfolio/ai-analysis`).then(res => res.data);
+
 // ⚠️ 실제 매수/매도를 실행하는 민감한 API입니다. 호출 전 반드시 값을 다시 확인하세요.
 export interface OrderCreateInput {
   symbol: string;
