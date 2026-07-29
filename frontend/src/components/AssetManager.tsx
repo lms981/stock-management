@@ -158,12 +158,15 @@ const AssetManager: React.FC = () => {
     return sections;
   }, [sortedAssets, groups]);
 
+  const totalEvaluationKrw = useMemo(() => assets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0), [assets]);
+
   const groupSummary = (groupAssets: AssetSummary[]) => {
     const purchase = groupAssets.reduce((sum, a) => sum + a.purchaseAmountKrw, 0);
     const evaluation = groupAssets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0);
     const profitLoss = evaluation - purchase;
     const profitRate = purchase > 0 ? (profitLoss / purchase) * 100 : 0;
-    return { profitLoss, profitRate };
+    const shareOfTotal = totalEvaluationKrw > 0 ? (evaluation / totalEvaluationKrw) * 100 : 0;
+    return { profitLoss, profitRate, shareOfTotal };
   };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
@@ -399,6 +402,7 @@ const AssetManager: React.FC = () => {
                             <div className="flex items-center gap-2">
                               <span className="font-semibold text-gray-900 dark:text-gray-100">{section.name}</span>
                               <span className="text-xs text-gray-400 dark:text-gray-500">{section.assets.length}종목</span>
+                              <span className="text-xs text-gray-400 dark:text-gray-500">· 전체 비중 {summary.shareOfTotal.toFixed(1)}%</span>
                             </div>
                             <div className="flex items-center gap-4 text-sm">
                               <span className="text-gray-500 dark:text-gray-400">

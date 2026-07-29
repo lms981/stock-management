@@ -15,6 +15,7 @@ from toss_client import (
     get_prices,
     get_rankings,
     get_sellable_quantity,
+    get_holdings,
 )
 
 router = APIRouter()
@@ -103,6 +104,27 @@ async def read_sellable_quantity(symbol: str, current_user: models.User = Depend
     if result.get("status") == "ERROR":
         raise HTTPException(status_code=502, detail=result.get("message", "매도 가능 수량을 가져오지 못했습니다."))
     return result.get("result", result)
+
+
+# 오늘 하루 주식 평가손익(환율 변동 제외, 순수 주가 등락분) - 토스가 계좌 단위로 이미 집계해서 내려줌
+@router.get("/daily-profit-loss")
+async def read_daily_profit_loss(current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="연동된 토스 계좌를 찾을 수 없습니다.")
+
+    result = await get_holdings(str(account_seq), None, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=502, detail=result.get("message", "보유 종목 정보를 가져오지 못했습니다."))
+
+    daily = result.get("result", {}).get("dailyProfitLoss", {})
+    amount = daily.get("amount", {})
+    return {
+        "amountKrw": float(amount.get("krw") or 0),
+        "amountUsd": float(amount.get("usd") or 0),
+        "rate": float(daily.get("rate") or 0),
+    }
 
 
 # ============================================================

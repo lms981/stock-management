@@ -30,7 +30,8 @@ const formatAmount = (value: number, currency: string) =>
     ? `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
     : `₩${Math.trunc(value).toLocaleString()}`;
 
-const R = 54;
+// R + 호버 시 획 두께(9)가 뷰박스 반지름(60)을 넘지 않도록 여유를 둬서 도넛이 잘리지 않게 함
+const R = 46;
 const CIRCUMFERENCE = 2 * Math.PI * R;
 const GAP = 2.5;
 
@@ -74,7 +75,7 @@ const MiniDonutChart: React.FC<Props> = ({ data, currency = 'KRW', maxSlices = 6
 
   return (
     <div className="flex items-center gap-6">
-      <div className="relative shrink-0 w-[140px] h-[140px]">
+      <div className="relative shrink-0 w-[120px] h-[120px]">
         <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
           {arcs.map(arc => (
             <circle
@@ -83,7 +84,7 @@ const MiniDonutChart: React.FC<Props> = ({ data, currency = 'KRW', maxSlices = 6
               cy={60}
               r={R}
               fill="none"
-              strokeWidth={hovered === arc.key ? 20 : 18}
+              strokeWidth={hovered === arc.key ? 18 : 16}
               strokeDasharray={arc.dashArray}
               strokeDashoffset={arc.dashOffset}
               className={`${arc.colorClass} transition-[stroke-width] duration-150 cursor-pointer`}

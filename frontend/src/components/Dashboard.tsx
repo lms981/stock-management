@@ -5,10 +5,12 @@ import {
   getExchangeBalance,
   getExchangeHistory,
   getUsdKrwRate,
+  getDailyProfitLoss,
   type AssetSummary,
   type UserBalance,
   type ExchangeRateInfo,
   type ExchangeHistoryEntry,
+  type DailyProfitLoss,
 } from '../api';
 import PortfolioChart from './PortfolioChart';
 import MiniDonutChart from './MiniDonutChart';
@@ -46,6 +48,7 @@ const Dashboard: React.FC = () => {
   const [balance, setBalance] = useState<UserBalance | null>(null);
   const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
   const [history, setHistory] = useState<ExchangeHistoryEntry[]>([]);
+  const [dailyProfitLoss, setDailyProfitLoss] = useState<DailyProfitLoss | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +64,11 @@ const Dashboard: React.FC = () => {
       })
       .catch(() => setError('자산 데이터를 불러오지 못했습니다.'))
       .finally(() => setLoading(false));
+
+    // 토스 계좌가 연동되어 있지 않으면 실패할 수 있으므로 별도로 조용히 처리 (대시보드 전체를 막지 않음)
+    getDailyProfitLoss()
+      .then(setDailyProfitLoss)
+      .catch(() => setDailyProfitLoss(null));
   }, []);
 
   const summary = useMemo(() => {
@@ -113,6 +121,11 @@ const Dashboard: React.FC = () => {
     };
   }, [assets, balance, rate, history]);
 
+  // 오늘 하루 주식 평가손익(환율 변동 제외, 순수 주가 등락분) - 현재 환율로 원화 환산
+  const dailyStockProfitKrw = dailyProfitLoss
+    ? dailyProfitLoss.amountKrw + dailyProfitLoss.amountUsd * (rate?.rate ?? 0)
+    : null;
+
   const chartData = useMemo(
     () =>
       assets.map(a => ({
@@ -130,9 +143,10 @@ const Dashboard: React.FC = () => {
 
       {!loading && !error && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <StatTile label="총 자산 (주식 + 현금)" value={formatKRW(summary.totalAssets)} icon={<Wallet size={18} />} />
-            <StatTile label="보유 현금" value={formatKRW(summary.cashKrw)} icon={<Banknote size={18} />} />
+            <StatTile label="보유 현금 (KRW)" value={formatKRW(balance?.krw_balance ?? 0)} icon={<Banknote size={18} />} />
+            <StatTile label="보유 현금 (USD)" value={formatUSD(balance?.usd_balance ?? 0)} icon={<Banknote size={18} />} />
           </div>
 
           <div>
@@ -144,7 +158,7 @@ const Dashboard: React.FC = () => {
                   : '원화→달러 환전 기록이 없습니다 (Exchange 탭에서 기록해주세요)'}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-4">
               <StatTile
                 label="평가손익 (KRW)"
                 value={formatKRW(summary.totalProfitKrw)}
@@ -179,6 +193,13 @@ const Dashboard: React.FC = () => {
                 icon={<ArrowLeftRight size={18} />}
                 tone={summary.fxGainKrw >= 0 ? 'up' : 'down'}
                 muted={!summary.hasExchangeBasis}
+              />
+              <StatTile
+                label={`오늘 수익 (주식만${dailyProfitLoss ? `, ${dailyProfitLoss.rate >= 0 ? '+' : ''}${(dailyProfitLoss.rate * 100).toFixed(2)}%` : ''})`}
+                value={dailyStockProfitKrw != null ? formatKRW(dailyStockProfitKrw) : '-'}
+                icon={(dailyStockProfitKrw ?? 0) >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
+                tone={(dailyStockProfitKrw ?? 0) >= 0 ? 'up' : 'down'}
+                muted={dailyStockProfitKrw == null}
               />
             </div>
           </div>

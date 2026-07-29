@@ -396,6 +396,16 @@ export const getSellableQuantity = (symbol: string, signal?: AbortSignal) =>
     .get<SellableQuantity>(`${API_BASE}/toss/sellable-quantity/${encodeURIComponent(symbol)}`, { signal })
     .then(res => res.data);
 
+// 오늘 하루 주식 평가손익(환율 변동 제외, 순수 주가 등락분) - 토스가 계좌 단위로 집계해서 내려줌
+export interface DailyProfitLoss {
+  amountKrw: number;
+  amountUsd: number;
+  rate: number;
+}
+
+export const getDailyProfitLoss = () =>
+  axios.get<DailyProfitLoss>(`${API_BASE}/toss/daily-profit-loss`).then(res => res.data);
+
 export interface DividendEntry {
   symbol: string;
   date: string;
