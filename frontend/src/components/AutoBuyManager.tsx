@@ -488,7 +488,7 @@ const AutoBuyManager: React.FC = () => {
               <tbody>
                 {runs.map(run => (
                   <tr key={run.id} className="border-b border-gray-50 dark:border-gray-800/60">
-                    <td className="px-2 py-2 whitespace-nowrap">{new Date(run.executedAt).toLocaleString()}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">{new Date(`${run.executedAt}Z`).toLocaleString()}</td>
                     <td className="px-2 py-2">{symbolForRun(run.planId)}</td>
                     <td className="px-2 py-2">{run.trigger === 'SCHEDULED' ? '예약' : '수동'}</td>
                     <td className="px-2 py-2">

@@ -490,7 +490,7 @@ const RebalanceManager: React.FC = () => {
                       <td className="px-2 py-2">
                         {expandedRunId === run.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       </td>
-                      <td className="px-2 py-2 whitespace-nowrap">{new Date(run.executedAt).toLocaleString()}</td>
+                      <td className="px-2 py-2 whitespace-nowrap">{new Date(`${run.executedAt}Z`).toLocaleString()}</td>
                       <td className="px-2 py-2">{run.trigger === 'SCHEDULED' ? '예약' : '수동'}</td>
                       <td className="px-2 py-2">{MODE_LABELS[run.mode]}</td>
                       <td className="px-2 py-2">
