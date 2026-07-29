@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { ArrowUp, ArrowDown, ArrowUpDown, Pencil, X } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, Pencil, X, Check, Trash2 } from 'lucide-react';
 import {
   addManualAsset,
   getAssets,
   reduceManualAsset,
   syncTossPortfolio,
   updateClassification,
+  getHoldingGroups,
+  createHoldingGroup,
+  renameHoldingGroup,
+  deleteHoldingGroup,
+  assignAssetGroup,
   type AssetSummary,
+  type HoldingGroup,
 } from '../api';
 import StockDetailModal from './StockDetailModal';
 
@@ -71,6 +77,13 @@ const AssetManager: React.FC = () => {
   const [classificationForm, setClassificationForm] = useState({ assetType: 'UNKNOWN', sector: '', benchmarkIndex: '', strategyTags: '' });
   const [savingClassification, setSavingClassification] = useState(false);
 
+  const [groups, setGroups] = useState<HoldingGroup[]>([]);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [renamingGroupId, setRenamingGroupId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [confirmingDeleteGroupId, setConfirmingDeleteGroupId] = useState<number | null>(null);
+
   const handleSort = (key: SortKey) => {
     setSortConfig(prev => {
       if (prev?.key !== key) return { key, direction: 'asc' };
@@ -106,12 +119,103 @@ const AssetManager: React.FC = () => {
     }
   };
 
+  const fetchGroups = async () => {
+    try {
+      setGroups(await getHoldingGroups());
+    } catch (err) {
+      setError(extractErrorMessage(err, '그룹 목록을 불러오지 못했습니다.'));
+    }
+  };
+
   useEffect(() => {
     fetchAssets();
+    fetchGroups();
     // 백엔드가 1분마다 토스와 자동 동기화하므로, 화면도 같은 주기로 조용히 새로고침
     const interval = setInterval(() => fetchAssets(true), 60_000);
     return () => clearInterval(interval);
   }, []);
+
+  // 그룹별로 묶어서 보여주기 (정렬 순서는 유지, 그룹 생성 순 -> 마지막에 미분류)
+  const groupedSections = useMemo(() => {
+    const byGroup = new Map<number | null, AssetSummary[]>();
+    for (const asset of sortedAssets) {
+      const key = asset.groupId;
+      if (!byGroup.has(key)) byGroup.set(key, []);
+      byGroup.get(key)!.push(asset);
+    }
+
+    const sections: { groupId: number | null; name: string; assets: AssetSummary[] }[] = [];
+    for (const g of groups) {
+      const members = byGroup.get(g.id);
+      if (members && members.length > 0) {
+        sections.push({ groupId: g.id, name: g.name, assets: members });
+      }
+    }
+    const ungrouped = byGroup.get(null);
+    if (ungrouped && ungrouped.length > 0) {
+      sections.push({ groupId: null, name: '미분류', assets: ungrouped });
+    }
+    return sections;
+  }, [sortedAssets, groups]);
+
+  const groupSummary = (groupAssets: AssetSummary[]) => {
+    const purchase = groupAssets.reduce((sum, a) => sum + a.purchaseAmountKrw, 0);
+    const evaluation = groupAssets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0);
+    const profitLoss = evaluation - purchase;
+    const profitRate = purchase > 0 ? (profitLoss / purchase) * 100 : 0;
+    return { profitLoss, profitRate };
+  };
+
+  const handleCreateGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGroupName.trim()) return;
+    setError(null);
+    setCreatingGroup(true);
+    try {
+      await createHoldingGroup(newGroupName.trim());
+      setNewGroupName('');
+      await fetchGroups();
+    } catch (err) {
+      setError(extractErrorMessage(err, '그룹 추가에 실패했습니다.'));
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const handleRenameGroup = async (id: number) => {
+    if (!renameValue.trim()) return;
+    setError(null);
+    try {
+      await renameHoldingGroup(id, renameValue.trim());
+      setRenamingGroupId(null);
+      await fetchGroups();
+      await fetchAssets(true);
+    } catch (err) {
+      setError(extractErrorMessage(err, '그룹 이름 변경에 실패했습니다.'));
+    }
+  };
+
+  const handleDeleteGroup = async (id: number) => {
+    setError(null);
+    try {
+      await deleteHoldingGroup(id);
+      setConfirmingDeleteGroupId(null);
+      await fetchGroups();
+      await fetchAssets(true);
+    } catch (err) {
+      setError(extractErrorMessage(err, '그룹 삭제에 실패했습니다.'));
+    }
+  };
+
+  const handleAssignGroup = async (assetId: number, groupId: number | null) => {
+    setError(null);
+    try {
+      const updated = await assignAssetGroup(assetId, groupId);
+      setAssets(prev => prev.map(a => (a.id === assetId ? updated : a)));
+    } catch (err) {
+      setError(extractErrorMessage(err, '그룹 배정에 실패했습니다.'));
+    }
+  };
 
   const handleSync = async () => {
     setSyncing(true);
@@ -227,6 +331,191 @@ const AssetManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-sm">{error}</div>
+      )}
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">보유 자산</h3>
+          <div className="flex gap-2">
+            <button
+              onClick={handleSync}
+              disabled={syncing}
+              className="px-3 py-1 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 rounded-lg text-sm hover:bg-blue-100 dark:hover:bg-blue-900 transition disabled:opacity-50"
+            >
+              {syncing ? '동기화 중...' : '토스 동기화'}
+            </button>
+            <button
+              onClick={() => fetchAssets()}
+              className="px-3 py-1 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+            >
+              새로고침
+            </button>
+          </div>
+        </div>
+
+        {loading && <div className="p-8 text-gray-700 dark:text-gray-300">불러오는 중...</div>}
+
+        {!loading && assets.length === 0 && (
+          <div className="p-8 text-gray-500 dark:text-gray-400">등록된 자산이 없습니다.</div>
+        )}
+
+        {!loading && assets.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
+              <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
+                <tr>
+                  {COLUMNS.map((col, idx) => (
+                    <React.Fragment key={col.key}>
+                      <th className="px-4 py-3">
+                        <button
+                          onClick={() => handleSort(col.key)}
+                          className="flex items-center gap-1 uppercase hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        >
+                          {col.label}
+                          {sortConfig?.key === col.key ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                          ) : (
+                            <ArrowUpDown size={12} className="text-gray-300 dark:text-gray-600" />
+                          )}
+                        </button>
+                      </th>
+                      {idx === 0 && <th className="px-4 py-3">분류</th>}
+                      {idx === 0 && <th className="px-4 py-3">그룹</th>}
+                    </React.Fragment>
+                  ))}
+                  <th className="px-4 py-3">수동 차감</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedSections.map(section => {
+                  const summary = groupSummary(section.assets);
+                  return (
+                    <React.Fragment key={section.groupId ?? 'ungrouped'}>
+                      <tr className="bg-gray-50 dark:bg-gray-800/60">
+                        <td colSpan={COLUMNS.length + 3} className="px-4 py-2">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-gray-900 dark:text-gray-100">{section.name}</span>
+                              <span className="text-xs text-gray-400 dark:text-gray-500">{section.assets.length}종목</span>
+                            </div>
+                            <div className="flex items-center gap-4 text-sm">
+                              <span className="text-gray-500 dark:text-gray-400">
+                                평가손익 {summary.profitLoss >= 0 ? '' : '-'}₩{Math.trunc(Math.abs(summary.profitLoss)).toLocaleString()}
+                              </span>
+                              <span className={`font-semibold ${summary.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                                {summary.profitRate >= 0 ? '+' : ''}{summary.profitRate.toFixed(2)}%
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                      {section.assets.map(asset => (
+                <tr
+                  key={asset.id}
+                  onClick={() => setSelectedAsset(asset)}
+                  className="border-b border-gray-50 dark:border-gray-800/60 cursor-pointer hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition-colors"
+                >
+                  <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
+                    {asset.name}
+                    <span className="text-gray-400 dark:text-gray-500 ml-1">({asset.symbol})</span>
+                  </td>
+                    <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center gap-1 max-w-[220px]">
+                        <span className={`px-2 py-0.5 rounded-md text-xs font-medium ${ASSET_TYPE_STYLES[asset.assetType] ?? ASSET_TYPE_STYLES.UNKNOWN}`}>
+                          {asset.assetType}
+                        </span>
+                        {asset.benchmarkIndex && (
+                          <span className="px-2 py-0.5 rounded-md text-xs bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                            {asset.benchmarkIndex}
+                          </span>
+                        )}
+                        {asset.strategyTags.map(tag => (
+                          <span key={tag} className="px-2 py-0.5 rounded-md text-xs bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                            {tag}
+                          </span>
+                        ))}
+                        <button
+                          onClick={() => openClassificationEdit(asset)}
+                          className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                          title="분류 수정"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
+                      <select
+                        value={asset.groupId ?? ''}
+                        onChange={e => handleAssignGroup(asset.id, e.target.value ? Number(e.target.value) : null)}
+                        className="text-xs bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded px-1 py-0.5 text-gray-500 dark:text-gray-400"
+                      >
+                        <option value="">미분류</option>
+                        {groups.map(g => (
+                          <option key={g.id} value={g.id}>{g.name}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-4 py-4">
+                      <span className={`px-2 py-1 rounded-md text-xs font-medium ${SOURCE_STYLES[asset.source] ?? 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+                        {asset.source}
+                      </span>
+                    </td>
+                    <td className="px-4 py-4">{asset.quantity.toLocaleString()}</td>
+                    <td className="px-4 py-4">{asset.averagePurchasePrice.toLocaleString()}</td>
+                    <td className="px-4 py-4">{asset.lastPrice.toLocaleString()}</td>
+                    <td className={`px-4 py-4 font-medium ${asset.totalProfitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                      {asset.totalProfitLoss.toLocaleString()}
+                    </td>
+                    <td className={`px-4 py-4 font-medium ${asset.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                      {asset.profitRate.toFixed(2)}%
+                    </td>
+                    <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
+                      {asset.source !== 'TOSS' ? (
+                        <div>
+                          <div className="flex gap-1">
+                            <input
+                              type="number"
+                              step="any"
+                              max={asset.manualQuantity}
+                              placeholder="수량"
+                              value={reduceQty[asset.symbol] ?? ''}
+                              onChange={e =>
+                                setReduceQty(prev => ({ ...prev, [asset.symbol]: e.target.value }))
+                              }
+                              className="w-20 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-1 text-xs"
+                            />
+                            <button
+                              onClick={() => handleReduce(asset.symbol)}
+                              className="px-2 py-1 bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 rounded-lg text-xs hover:bg-red-100 dark:hover:bg-red-900 transition"
+                            >
+                              차감
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReduceQty(prev => ({ ...prev, [asset.symbol]: String(asset.manualQuantity) }))}
+                            className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                          >
+                            최대 {asset.manualQuantity.toLocaleString()}주 차감 가능
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-gray-300 dark:text-gray-600 text-xs">-</span>
+                      )}
+                    </td>
+                  </tr>
+                      ))}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">수동 자산 추가</h3>
         <form onSubmit={handleSubmit} className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
@@ -304,149 +593,76 @@ const AssetManager: React.FC = () => {
         </form>
       </div>
 
-      {error && (
-        <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-sm">{error}</div>
-      )}
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">보유 자산 그룹</h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">종목끼리 묶어서 이름을 붙이면, 아래 보유 자산 표에서 그룹별로 묶어서 합산 수익률을 볼 수 있어요.</p>
+        <form onSubmit={handleCreateGroup} className="flex gap-2 mb-4">
+          <input
+            value={newGroupName}
+            onChange={e => setNewGroupName(e.target.value)}
+            placeholder="예: 배당주"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            disabled={creatingGroup}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50 whitespace-nowrap"
+          >
+            {creatingGroup ? '추가 중...' : '그룹 추가'}
+          </button>
+        </form>
 
-      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">보유 자산</h3>
-          <div className="flex gap-2">
-            <button
-              onClick={handleSync}
-              disabled={syncing}
-              className="px-3 py-1 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 rounded-lg text-sm hover:bg-blue-100 dark:hover:bg-blue-900 transition disabled:opacity-50"
-            >
-              {syncing ? '동기화 중...' : '토스 동기화'}
-            </button>
-            <button
-              onClick={() => fetchAssets()}
-              className="px-3 py-1 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition"
-            >
-              새로고침
-            </button>
-          </div>
-        </div>
-
-        {loading && <div className="p-8 text-gray-700 dark:text-gray-300">불러오는 중...</div>}
-
-        {!loading && assets.length === 0 && (
-          <div className="p-8 text-gray-500 dark:text-gray-400">등록된 자산이 없습니다.</div>
-        )}
-
-        {!loading && assets.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
-              <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
-                <tr>
-                  {COLUMNS.map((col, idx) => (
-                    <React.Fragment key={col.key}>
-                      <th className="px-4 py-3">
-                        <button
-                          onClick={() => handleSort(col.key)}
-                          className="flex items-center gap-1 uppercase hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-                        >
-                          {col.label}
-                          {sortConfig?.key === col.key ? (
-                            sortConfig.direction === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
-                          ) : (
-                            <ArrowUpDown size={12} className="text-gray-300 dark:text-gray-600" />
-                          )}
-                        </button>
-                      </th>
-                      {idx === 0 && <th className="px-4 py-3">분류</th>}
-                    </React.Fragment>
-                  ))}
-                  <th className="px-4 py-3">수동 차감</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedAssets.map(asset => (
-                  <tr
-                    key={asset.id}
-                    onClick={() => setSelectedAsset(asset)}
-                    className="border-b border-gray-50 dark:border-gray-800/60 cursor-pointer hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition-colors"
-                  >
-                    <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
-                      {asset.name}
-                      <span className="text-gray-400 dark:text-gray-500 ml-1">({asset.symbol})</span>
-                    </td>
-                    <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
-                      <div className="flex flex-wrap items-center gap-1 max-w-[220px]">
-                        <span className={`px-2 py-0.5 rounded-md text-xs font-medium ${ASSET_TYPE_STYLES[asset.assetType] ?? ASSET_TYPE_STYLES.UNKNOWN}`}>
-                          {asset.assetType}
-                        </span>
-                        {asset.benchmarkIndex && (
-                          <span className="px-2 py-0.5 rounded-md text-xs bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                            {asset.benchmarkIndex}
-                          </span>
-                        )}
-                        {asset.strategyTags.map(tag => (
-                          <span key={tag} className="px-2 py-0.5 rounded-md text-xs bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                            {tag}
-                          </span>
-                        ))}
-                        <button
-                          onClick={() => openClassificationEdit(asset)}
-                          className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
-                          title="분류 수정"
-                        >
-                          <Pencil size={12} />
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <span className={`px-2 py-1 rounded-md text-xs font-medium ${SOURCE_STYLES[asset.source] ?? 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
-                        {asset.source}
-                      </span>
-                    </td>
-                    <td className="px-4 py-4">{asset.quantity.toLocaleString()}</td>
-                    <td className="px-4 py-4">{asset.averagePurchasePrice.toLocaleString()}</td>
-                    <td className="px-4 py-4">{asset.lastPrice.toLocaleString()}</td>
-                    <td className={`px-4 py-4 font-medium ${asset.totalProfitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
-                      {asset.totalProfitLoss.toLocaleString()}
-                    </td>
-                    <td className={`px-4 py-4 font-medium ${asset.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
-                      {asset.profitRate.toFixed(2)}%
-                    </td>
-                    <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
-                      {asset.source !== 'TOSS' ? (
-                        <div>
-                          <div className="flex gap-1">
-                            <input
-                              type="number"
-                              step="any"
-                              max={asset.manualQuantity}
-                              placeholder="수량"
-                              value={reduceQty[asset.symbol] ?? ''}
-                              onChange={e =>
-                                setReduceQty(prev => ({ ...prev, [asset.symbol]: e.target.value }))
-                              }
-                              className="w-20 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-1 text-xs"
-                            />
-                            <button
-                              onClick={() => handleReduce(asset.symbol)}
-                              className="px-2 py-1 bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 rounded-lg text-xs hover:bg-red-100 dark:hover:bg-red-900 transition"
-                            >
-                              차감
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setReduceQty(prev => ({ ...prev, [asset.symbol]: String(asset.manualQuantity) }))}
-                            className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                          >
-                            최대 {asset.manualQuantity.toLocaleString()}주 차감 가능
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-gray-300 dark:text-gray-600 text-xs">-</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {groups.length === 0 ? (
+          <p className="text-sm text-gray-400 dark:text-gray-500">아직 만든 그룹이 없어요.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {groups.map(g => (
+              <div key={g.id} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 dark:bg-gray-800 rounded-lg">
+                {renamingGroupId === g.id ? (
+                  <>
+                    <input
+                      value={renameValue}
+                      onChange={e => setRenameValue(e.target.value)}
+                      className="w-24 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded px-1 py-0.5 text-sm text-gray-900 dark:text-gray-100"
+                      autoFocus
+                    />
+                    <button onClick={() => handleRenameGroup(g.id)} title="저장" className="text-green-600 dark:text-green-400 hover:opacity-70">
+                      <Check size={14} />
+                    </button>
+                    <button onClick={() => setRenamingGroupId(null)} title="취소" className="text-gray-400 dark:text-gray-500 hover:opacity-70">
+                      <X size={14} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-sm text-gray-700 dark:text-gray-300">{g.name}</span>
+                    <button
+                      onClick={() => {
+                        setRenamingGroupId(g.id);
+                        setRenameValue(g.name);
+                      }}
+                      title="이름 변경"
+                      className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                    >
+                      <Pencil size={12} />
+                    </button>
+                    {confirmingDeleteGroupId === g.id ? (
+                      <button onClick={() => handleDeleteGroup(g.id)} title="삭제 확인" className="text-red-600 dark:text-red-400 hover:opacity-70">
+                        <Check size={12} />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmingDeleteGroupId(g.id)}
+                        title="삭제"
+                        className="text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 transition-colors"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

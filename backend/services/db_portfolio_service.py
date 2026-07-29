@@ -12,11 +12,19 @@ def _to_krw(amount: float, currency: str, usd_krw_rate: float) -> float:
     return amount * usd_krw_rate if currency == "USD" else amount
 
 
-# 자산 -> 수익률 포함 응답 스키마 변환 (원화 환산 + 종목 분류 포함)
+def _group_name(db: Session, group_id: Optional[int]) -> Optional[str]:
+    if group_id is None:
+        return None
+    group = db.query(models.HoldingGroup).filter(models.HoldingGroup.id == group_id).first()
+    return group.name if group else None
+
+
+# 자산 -> 수익률 포함 응답 스키마 변환 (원화 환산 + 종목 분류 + 사용자 정의 그룹 포함)
 def _to_summary(
     asset: models.Asset,
     usd_krw_rate: float,
     classification: Optional[models.SymbolClassification] = None,
+    group_name: Optional[str] = None,
 ) -> schemas.AssetSummaryResponse:
     purchase_amount = asset.quantity * asset.average_purchase_price
     eval_amount = asset.quantity * asset.last_price
@@ -48,6 +56,8 @@ def _to_summary(
         benchmarkIndex=classification.benchmark_index if classification else None,
         strategyTags=classification_service._str_to_tags(classification.strategy_tags) if classification else [],
         classificationSource=classification.source if classification else "API",
+        groupId=asset.group_id,
+        groupName=group_name,
     )
 
 
@@ -148,7 +158,7 @@ async def create_manual_asset(db: Session, asset_data: schemas.ManualAssetCreate
         db.refresh(existing_asset)
         rate, _ = await fx_service.get_usd_krw_rate()
         classification = await classification_service.get_or_fetch_classification(db, existing_asset.symbol)
-        return _to_summary(existing_asset, rate, classification)
+        return _to_summary(existing_asset, rate, classification, _group_name(db, existing_asset.group_id))
 
     else:
         # DB에 아예 없던 종목을 순수 수동으로 추가하는 경우
@@ -218,11 +228,11 @@ async def reduce_manual_asset(db: Session, user_id: int, symbol: str, reduce_qty
     return schemas.ManualAssetDeleteResponse(
         status="SUCCESS",
         message="수동 자산 수량이 차감되었습니다.",
-        asset=_to_summary(asset, rate, classification)
+        asset=_to_summary(asset, rate, classification, _group_name(db, asset.group_id))
     )
 
 
-# 4. 전체 자산 목록 조회 (원화 환산 + 종목 분류 포함)
+# 4. 전체 자산 목록 조회 (원화 환산 + 종목 분류 + 사용자 정의 그룹 포함)
 async def get_user_assets(db: Session, user_id: int = 1) -> List[schemas.AssetSummaryResponse]:
     assets = db.query(models.Asset).filter(models.Asset.user_id == user_id).all()
     rate, _ = await fx_service.get_usd_krw_rate()
@@ -230,7 +240,34 @@ async def get_user_assets(db: Session, user_id: int = 1) -> List[schemas.AssetSu
         symbol: await classification_service.get_or_fetch_classification(db, symbol)
         for symbol in {asset.symbol for asset in assets}
     }
-    return [_to_summary(asset, rate, classifications.get(asset.symbol)) for asset in assets]
+    groups = db.query(models.HoldingGroup).filter(models.HoldingGroup.user_id == user_id).all()
+    group_names = {g.id: g.name for g in groups}
+    return [
+        _to_summary(asset, rate, classifications.get(asset.symbol), group_names.get(asset.group_id))
+        for asset in assets
+    ]
+
+
+# 5. 종목을 사용자 정의 그룹에 배정하거나(groupId 지정) 미분류로 되돌린다(groupId=None)
+async def assign_asset_group(db: Session, user_id: int, asset_id: int, group_id: Optional[int]) -> schemas.AssetSummaryResponse:
+    asset = db.query(models.Asset).filter(models.Asset.id == asset_id, models.Asset.user_id == user_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="자산을 찾을 수 없습니다.")
+
+    if group_id is not None:
+        group = db.query(models.HoldingGroup).filter(
+            models.HoldingGroup.id == group_id, models.HoldingGroup.user_id == user_id
+        ).first()
+        if not group:
+            raise HTTPException(status_code=404, detail="그룹을 찾을 수 없습니다.")
+
+    asset.group_id = group_id
+    db.commit()
+    db.refresh(asset)
+
+    rate, _ = await fx_service.get_usd_krw_rate()
+    classification = await classification_service.get_or_fetch_classification(db, asset.symbol)
+    return _to_summary(asset, rate, classification, _group_name(db, asset.group_id))
 
 
 def test(db: Session):

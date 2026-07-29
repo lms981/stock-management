@@ -40,7 +40,18 @@ class Asset(Base):
     source = Column(String, default="MANUAL")         # MANUAL, TOSS, MIXED
     currency = Column(String, default="KRW")
 
-    
+    group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)  # 사용자 정의 그룹 (없으면 미분류)
+
+
+class HoldingGroup(Base):
+    __tablename__ = "holding_groups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False, default=1)
+    name = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
 class User(Base):
     __tablename__ = "users"
 

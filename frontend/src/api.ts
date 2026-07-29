@@ -85,6 +85,8 @@ export interface AssetSummary {
   benchmarkIndex: string | null;
   strategyTags: string[];
   classificationSource: 'API' | 'MANUAL';
+  groupId: number | null;
+  groupName: string | null;
 }
 
 export interface ClassificationUpdateInput {
@@ -138,6 +140,27 @@ export const updateClassification = (symbol: string, payload: ClassificationUpda
   axios
     .put<ClassificationResult>(`${API_BASE}/portfolio/classification/${encodeURIComponent(symbol)}`, payload)
     .then(res => res.data);
+
+// 보유 자산 커스텀 그룹 - 종목끼리 묶어서 이름 붙이고 그룹별 수익률을 볼 수 있음
+export interface HoldingGroup {
+  id: number;
+  name: string;
+}
+
+export const getHoldingGroups = () =>
+  axios.get<HoldingGroup[]>(`${API_BASE}/portfolio/groups`).then(res => res.data);
+
+export const createHoldingGroup = (name: string) =>
+  axios.post<HoldingGroup>(`${API_BASE}/portfolio/groups`, { name }).then(res => res.data);
+
+export const renameHoldingGroup = (id: number, name: string) =>
+  axios.put<HoldingGroup>(`${API_BASE}/portfolio/groups/${id}`, { name }).then(res => res.data);
+
+export const deleteHoldingGroup = (id: number) =>
+  axios.delete(`${API_BASE}/portfolio/groups/${id}`);
+
+export const assignAssetGroup = (assetId: number, groupId: number | null) =>
+  axios.put<AssetSummary>(`${API_BASE}/portfolio/assets/${assetId}/group`, { groupId }).then(res => res.data);
 
 export type Currency = 'KRW' | 'USD';
 

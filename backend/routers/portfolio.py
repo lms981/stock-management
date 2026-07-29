@@ -4,7 +4,7 @@ from typing import List
 from database import get_db
 import schemas, services, models
 
-from services import db_portfolio_service, classification_service, market_data_service, auth_service, ai_service
+from services import db_portfolio_service, classification_service, market_data_service, auth_service, ai_service, holding_group_service
 
 router = APIRouter()
 
@@ -103,5 +103,27 @@ async def read_ai_analysis(db: Session = Depends(get_db), current_user: models.U
 @router.post("/ai-analysis", response_model=schemas.PortfolioAiAnalysisResponse)
 async def create_ai_analysis(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     return await ai_service.generate_analysis(db, user_id=current_user.id)
+
+# 보유 자산 커스텀 그룹 - 종목끼리 묶어서 이름 붙이고 그룹별 수익률을 볼 수 있게 함
+@router.post("/groups", response_model=schemas.HoldingGroupResponse)
+def create_group(payload: schemas.HoldingGroupCreate, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return holding_group_service.create_group(db, payload.name, user_id=current_user.id)
+
+@router.get("/groups", response_model=List[schemas.HoldingGroupResponse])
+def read_groups(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return holding_group_service.get_groups(db, user_id=current_user.id)
+
+@router.put("/groups/{group_id}", response_model=schemas.HoldingGroupResponse)
+def rename_group(group_id: int, payload: schemas.HoldingGroupCreate, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return holding_group_service.update_group(db, group_id, payload.name, user_id=current_user.id)
+
+@router.delete("/groups/{group_id}", status_code=204)
+def delete_group(group_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    holding_group_service.delete_group(db, group_id, user_id=current_user.id)
+
+# 종목을 그룹에 배정(groupId 지정)하거나 미분류로 되돌림(groupId=null)
+@router.put("/assets/{asset_id}/group", response_model=schemas.AssetSummaryResponse)
+async def assign_asset_group(asset_id: int, payload: schemas.AssetGroupAssign, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return await db_portfolio_service.assign_asset_group(db, user_id=current_user.id, asset_id=asset_id, group_id=payload.groupId)
 
 

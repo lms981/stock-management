@@ -61,6 +61,8 @@ class AssetSummaryResponse(BaseModel):
     benchmarkIndex: Optional[str] = None # 예: S&P 500, 나스닥 100
     strategyTags: List[str] = []         # 예: ["커버드콜"]
     classificationSource: str = "API"    # API, MANUAL
+    groupId: Optional[int] = None        # 사용자 정의 그룹 (없으면 미분류)
+    groupName: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -77,6 +79,21 @@ class ManualAssetDeleteResponse(BaseModel):
     status: str
     message: str
     asset: Optional[AssetSummaryResponse] = None
+
+# 보유 자산 커스텀 그룹 (사용자가 이름을 정해 종목끼리 묶어서 볼 수 있음)
+class HoldingGroupCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=50)
+
+class HoldingGroupResponse(BaseModel):
+    id: int
+    name: str
+
+    class Config:
+        from_attributes = True
+
+# 종목을 그룹에 배정/해제하는 요청 타입
+class AssetGroupAssign(BaseModel):
+    groupId: Optional[int] = None
 
 # 환전 실행 요청 타입
 class ExchangeRequest(BaseModel):
