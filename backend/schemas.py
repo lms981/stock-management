@@ -357,6 +357,7 @@ class AutoBuyPlanResponse(BaseModel):
 class AutoBuyRunEntry(BaseModel):
     id: int
     planId: int
+    symbol: Optional[str] = None  # 실행 당시 종목코드 스냅샷 (플랜이 삭제된 뒤에도 이력에서 종목을 알 수 있도록)
     executedAt: datetime
     trigger: str
     status: str

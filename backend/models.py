@@ -205,6 +205,7 @@ class AutoBuyRun(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, index=True, nullable=False, default=1)
     plan_id = Column(Integer, index=True, nullable=False)
+    symbol = Column(String, nullable=True)       # 실행 당시 종목코드 (플랜이 나중에 삭제돼도 이력에서 종목을 알 수 있도록 스냅샷)
     executed_at = Column(DateTime, default=datetime.datetime.utcnow)
     trigger = Column(String, nullable=False)    # SCHEDULED, MANUAL
     status = Column(String, nullable=False)     # SUCCESS, PARTIAL_ERROR, SKIPPED_OFF_HOURS, SKIPPED_HOLIDAY, SKIPPED_INSUFFICIENT_BALANCE, ERROR

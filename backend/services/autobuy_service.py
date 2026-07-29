@@ -48,15 +48,24 @@ async def get_regular_session_status(manager: Optional[TossTokenManager]) -> str
     if result.get("status") == "ERROR":
         return "CLOSED"  # 조회 실패 시 보수적으로 매수하지 않음
 
-    today = result.get("result", {}).get("today", {})
-    regular = today.get("regularMarket")
-    if not regular:
-        return "HOLIDAY"
+    days = result.get("result", {})
+    # 정규장은 22:30~05:00(KST)처럼 자정을 넘어가므로, 새벽 시간대의 "지금"은 오늘이 아니라
+    # previousBusinessDay 세션에 걸쳐 있을 수 있다. 세 영업일(전일/당일/익일)을 모두 확인한다.
+    sessions = [
+        days.get(key, {}).get("regularMarket")
+        for key in ("previousBusinessDay", "today", "nextBusinessDay")
+    ]
+    sessions = [s for s in sessions if s]
 
-    start = datetime.datetime.fromisoformat(regular["startTime"])
-    end = datetime.datetime.fromisoformat(regular["endTime"])
-    now = datetime.datetime.now(start.tzinfo)
-    return "OPEN" if start <= now <= end else "CLOSED"
+    if sessions:
+        now = datetime.datetime.now(datetime.datetime.fromisoformat(sessions[0]["startTime"]).tzinfo)
+        for session in sessions:
+            start = datetime.datetime.fromisoformat(session["startTime"])
+            end = datetime.datetime.fromisoformat(session["endTime"])
+            if start <= now <= end:
+                return "OPEN"
+
+    return "HOLIDAY" if not days.get("today", {}).get("regularMarket") else "CLOSED"
 
 
 # 수수료 무료 구간(9.9달러) 이하로 총액을 균등 분할
@@ -99,6 +108,7 @@ async def _finalize(
     run = models.AutoBuyRun(
         user_id=user.id,
         plan_id=plan.id,
+        symbol=plan.symbol,
         executed_at=datetime.datetime.utcnow(),
         trigger=trigger,
         status=status,

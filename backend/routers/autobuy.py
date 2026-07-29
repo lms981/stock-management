@@ -37,6 +37,7 @@ def _to_run_entry(run: models.AutoBuyRun) -> schemas.AutoBuyRunEntry:
     return schemas.AutoBuyRunEntry(
         id=run.id,
         planId=run.plan_id,
+        symbol=run.symbol,
         executedAt=run.executed_at,
         trigger=run.trigger,
         status=run.status,

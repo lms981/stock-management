@@ -59,6 +59,9 @@ def run_startup_migrations():
         "symbol_classifications": {
             "logo_url": "VARCHAR",
         },
+        "auto_buy_runs": {
+            "symbol": "VARCHAR",
+        },
     }
 
     with engine.begin() as conn:

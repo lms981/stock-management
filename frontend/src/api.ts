@@ -676,6 +676,7 @@ export const deleteAutoBuyPlan = (id: number) =>
 export interface AutoBuyRunEntry {
   id: number;
   planId: number;
+  symbol: string | null; // 실행 당시 종목코드 스냅샷 (플랜 삭제 이전 기록은 null일 수 있음)
   executedAt: string;
   trigger: 'SCHEDULED' | 'MANUAL';
   status: 'SUCCESS' | 'PARTIAL_ERROR' | 'ERROR' | 'SKIPPED_HOLIDAY' | 'SKIPPED_OFF_HOURS' | 'SKIPPED_INSUFFICIENT_BALANCE';

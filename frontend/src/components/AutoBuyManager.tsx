@@ -230,7 +230,8 @@ const AutoBuyManager: React.FC = () => {
     }
   };
 
-  const symbolForRun = (planId: number) => plans.find(p => p.id === planId)?.symbol ?? `#${planId}`;
+  // 실행 이력엔 종목코드가 스냅샷으로 저장되어 플랜이 삭제돼도 표시된다. 마이그레이션 이전 기록만 planId로 대체 표시.
+  const symbolForRun = (run: AutoBuyRunEntry) => run.symbol ?? plans.find(p => p.id === run.planId)?.symbol ?? `#${run.planId}`;
 
   return (
     <div className="space-y-6">
@@ -489,7 +490,7 @@ const AutoBuyManager: React.FC = () => {
                 {runs.map(run => (
                   <tr key={run.id} className="border-b border-gray-50 dark:border-gray-800/60">
                     <td className="px-2 py-2 whitespace-nowrap">{new Date(`${run.executedAt}Z`).toLocaleString()}</td>
-                    <td className="px-2 py-2">{symbolForRun(run.planId)}</td>
+                    <td className="px-2 py-2">{symbolForRun(run)}</td>
                     <td className="px-2 py-2">{run.trigger === 'SCHEDULED' ? '예약' : '수동'}</td>
                     <td className="px-2 py-2">
                       <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[run.status] ?? ''}`}>
