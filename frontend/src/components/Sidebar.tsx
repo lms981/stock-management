@@ -4,6 +4,7 @@ import {
   Briefcase,
   ArrowLeftRight,
   Coins,
+  Search,
   BarChart3,
   Settings,
   ChevronRight,
@@ -34,6 +35,7 @@ const menuItems = [
   { icon: <Briefcase size={20} />, label: 'My Stocks' },
   { icon: <ArrowLeftRight size={20} />, label: 'Exchange' },
   { icon: <Coins size={20} />, label: 'Dividends' },
+  { icon: <Search size={20} />, label: 'Trade' },
   { icon: <BarChart3 size={20} />, label: 'Analytics' },
   { icon: <Settings size={20} />, label: 'Settings' },
 ];

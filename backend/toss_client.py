@@ -1,9 +1,13 @@
 import os
 import logging
+from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from http_utils import send_request  # 공통 요청 함수
 
 logger = logging.getLogger(__name__)
+
+# 만료 시각 몇 초 전부터는 캐시된 토큰을 쓰지 않고 미리 재발급 (여유분)
+TOKEN_EXPIRY_MARGIN_SECONDS = 60
 
 
 # 1. 토큰 발급 및 관리를 전담하는 클래스
@@ -15,6 +19,7 @@ class TossTokenManager:
         self.client_id = client_id or os.getenv("TOSS_CLIENT_ID") or os.getenv("TOSS_CLIENNT_ID")
         self.client_secret = client_secret or os.getenv("TOSS_API_KEY") or os.getenv("TOSS_CLIENT_SECRET")
         self.access_token: Optional[str] = None
+        self.expires_at: Optional[datetime] = None
 
     async def get_access_token(self) -> Optional[str]:
         if not self.client_id or not self.client_secret:
@@ -44,12 +49,17 @@ class TossTokenManager:
             return None
 
         self.access_token = token
+        expires_in = res.get("expires_in") or 3600
+        self.expires_at = datetime.utcnow() + timedelta(seconds=expires_in - TOKEN_EXPIRY_MARGIN_SECONDS)
         logger.info("[TossAPI] access_token 발급 성공!")
         return self.access_token
 
+    def _is_expired(self) -> bool:
+        return self.expires_at is None or datetime.utcnow() >= self.expires_at
+
     async def ensure_token(self) -> Optional[str]:
-        """토큰이 없으면 발급받고, 토큰 값을 반환"""
-        if not self.access_token:
+        """토큰이 없거나 만료됐으면 새로 발급받고, 토큰 값을 반환"""
+        if not self.access_token or self._is_expired():
             await self.get_access_token()
         return self.access_token
 
@@ -146,6 +156,61 @@ async def get_candles(
         url=f"{BASE_URL}/api/v1/candles",
         headers={"Authorization": f"Bearer {token}"},
         params=params
+    )
+
+
+async def get_stocks(symbols: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
+    """종목 기본 정보(이름/시장/통화/상장상태 등)를 조회합니다. symbols는 콤마로 구분, 최대 200건."""
+    token = await _manager(manager).ensure_token()
+    if not token:
+        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
+
+    return await send_request(
+        method="GET",
+        url=f"{BASE_URL}/api/v1/stocks",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"symbols": symbols},
+    )
+
+
+async def get_prices(symbols: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
+    """종목의 현재가를 조회합니다. symbols는 콤마로 구분, 최대 200건."""
+    token = await _manager(manager).ensure_token()
+    if not token:
+        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
+
+    return await send_request(
+        method="GET",
+        url=f"{BASE_URL}/api/v1/prices",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"symbols": symbols},
+    )
+
+
+async def get_rankings(
+    type: str,
+    market_country: str,
+    duration: str = "realtime",
+    exclude_investment_caution: bool = False,
+    count: int = 50,
+    manager: Optional[TossTokenManager] = None,
+) -> Dict[str, Any]:
+    """거래대금/거래량/급등락 등 주식 랭킹을 조회합니다 (자유 텍스트 종목 검색은 토스 API에 없음 - 랭킹/정확한 심볼 조회만 지원)."""
+    token = await _manager(manager).ensure_token()
+    if not token:
+        return {"status": "ERROR", "message": "Failed to authenticate with Toss API."}
+
+    return await send_request(
+        method="GET",
+        url=f"{BASE_URL}/api/v1/rankings",
+        headers={"Authorization": f"Bearer {token}"},
+        params={
+            "type": type,
+            "marketCountry": market_country,
+            "duration": duration,
+            "excludeInvestmentCaution": exclude_investment_caution,
+            "count": min(max(count, 1), 100),
+        },
     )
 
 

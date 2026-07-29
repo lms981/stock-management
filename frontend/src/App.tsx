@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import AssetManager from './components/AssetManager';
 import ExchangeManager from './components/ExchangeManager';
 import DividendManager from './components/DividendManager';
+import TradePage from './components/TradePage';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import SettingsPage from './components/SettingsPage';
@@ -16,6 +17,7 @@ const VIEWS: Record<string, { title: string; subtitle: string }> = {
   'My Stocks': { title: 'My Stocks', subtitle: '토스 연동 종목과 수동 등록 자산을 함께 관리하세요.' },
   Exchange: { title: 'Exchange', subtitle: '원화/달러 환전 내역을 기록하고 잔액을 추적하세요.' },
   Dividends: { title: 'Dividends', subtitle: '받은 배당금을 기록하고 예상 배당금을 확인하세요.' },
+  Trade: { title: 'Trade', subtitle: '심볼로 종목을 조회하거나 랭킹에서 찾아 매수하세요.' },
   Analytics: { title: 'Analytics', subtitle: '준비 중입니다.' },
   Settings: { title: 'Settings', subtitle: '계정 및 토스 API 연동을 관리하세요.' },
 };
@@ -75,6 +77,7 @@ const App = () => {
     ),
     Exchange: <ExchangeManager />,
     Dividends: <DividendManager />,
+    Trade: <TradePage />,
     Analytics: <ComingSoon />,
     Settings: <SettingsPage />,
   };

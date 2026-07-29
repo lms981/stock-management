@@ -11,6 +11,9 @@ from toss_client import (
     cancel_order,
     get_order,
     list_orders,
+    get_stocks,
+    get_prices,
+    get_rankings,
 )
 
 router = APIRouter()
@@ -38,6 +41,53 @@ async def read_candles(
     if result.get("status") == "ERROR":
         raise HTTPException(status_code=502, detail=result.get("message", "캔들 데이터를 가져오지 못했습니다."))
     return result.get("result", result)
+
+
+# 정확한 심볼로 종목 조회 (토스 API는 종목명 자유 검색을 지원하지 않아, 심볼 조회 + 랭킹 목록으로 대신함)
+@router.get("/stocks")
+async def read_stocks(
+    symbols: str = Query(..., description="콤마로 구분된 심볼. 예: AAPL,005930"),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    manager = auth_service.get_user_toss_manager(current_user)
+    stocks_result, prices_result = await asyncio.gather(
+        get_stocks(symbols, manager=manager),
+        get_prices(symbols, manager=manager),
+    )
+    if stocks_result.get("status") == "ERROR":
+        raise HTTPException(status_code=502, detail=stocks_result.get("message", "종목 정보를 가져오지 못했습니다."))
+
+    price_map = {p["symbol"]: p for p in prices_result.get("result", [])} if prices_result.get("status") != "ERROR" else {}
+
+    return [
+        {**stock, "lastPrice": price_map.get(stock["symbol"], {}).get("lastPrice")}
+        for stock in stocks_result.get("result", [])
+    ]
+
+
+# 거래대금/거래량/급등락 랭킹 조회 (종목명은 /stocks로 별도 조회해 함께 붙여줌)
+@router.get("/rankings")
+async def read_rankings(
+    type: str = Query(..., pattern="^(MARKET_TRADING_AMOUNT|MARKET_TRADING_VOLUME|TOP_GAINERS|TOP_LOSERS|TOSS_SECURITIES_TRADING_AMOUNT|TOSS_SECURITIES_TRADING_VOLUME)$"),
+    marketCountry: str = Query(..., pattern="^(KR|US)$"),
+    duration: str = Query("realtime", pattern="^(realtime|1d|1w|1mo|3mo|6mo|1y)$"),
+    count: int = Query(50, ge=1, le=100),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    manager = auth_service.get_user_toss_manager(current_user)
+    result = await get_rankings(type, marketCountry, duration=duration, count=count, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=502, detail=result.get("message", "랭킹 정보를 가져오지 못했습니다."))
+
+    rankings = result.get("result", {}).get("rankings", [])
+    if not rankings:
+        return []
+
+    symbols = ",".join(r["symbol"] for r in rankings)
+    stocks_result = await get_stocks(symbols, manager=manager)
+    name_map = {s["symbol"]: s["name"] for s in stocks_result.get("result", [])} if stocks_result.get("status") != "ERROR" else {}
+
+    return [{**r, "name": name_map.get(r["symbol"], r["symbol"])} for r in rankings]
 
 
 # ============================================================

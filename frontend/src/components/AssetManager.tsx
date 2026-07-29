@@ -93,8 +93,8 @@ const AssetManager: React.FC = () => {
     });
   }, [assets, sortConfig]);
 
-  const fetchAssets = async () => {
-    setLoading(true);
+  const fetchAssets = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await getAssets();
@@ -102,12 +102,15 @@ const AssetManager: React.FC = () => {
     } catch (err) {
       setError(extractErrorMessage(err, '자산 목록을 불러오지 못했습니다.'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchAssets();
+    // 백엔드가 1분마다 토스와 자동 동기화하므로, 화면도 같은 주기로 조용히 새로고침
+    const interval = setInterval(() => fetchAssets(true), 60_000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleSync = async () => {
@@ -171,6 +174,11 @@ const AssetManager: React.FC = () => {
     const qty = Number(qtyStr);
     if (!qty || qty <= 0) {
       setError('차감할 수량을 올바르게 입력해주세요.');
+      return;
+    }
+    const asset = assets.find(a => a.symbol === symbol);
+    if (asset && qty > asset.manualQuantity) {
+      setError(`최대 ${asset.manualQuantity.toLocaleString()}주까지만 차감할 수 있습니다.`);
       return;
     }
     setError(null);
@@ -403,22 +411,32 @@ const AssetManager: React.FC = () => {
                     </td>
                     <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
                       {asset.source !== 'TOSS' ? (
-                        <div className="flex gap-1">
-                          <input
-                            type="number"
-                            step="any"
-                            placeholder="수량"
-                            value={reduceQty[asset.symbol] ?? ''}
-                            onChange={e =>
-                              setReduceQty(prev => ({ ...prev, [asset.symbol]: e.target.value }))
-                            }
-                            className="w-20 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-1 text-xs"
-                          />
+                        <div>
+                          <div className="flex gap-1">
+                            <input
+                              type="number"
+                              step="any"
+                              max={asset.manualQuantity}
+                              placeholder="수량"
+                              value={reduceQty[asset.symbol] ?? ''}
+                              onChange={e =>
+                                setReduceQty(prev => ({ ...prev, [asset.symbol]: e.target.value }))
+                              }
+                              className="w-20 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-1 text-xs"
+                            />
+                            <button
+                              onClick={() => handleReduce(asset.symbol)}
+                              className="px-2 py-1 bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 rounded-lg text-xs hover:bg-red-100 dark:hover:bg-red-900 transition"
+                            >
+                              차감
+                            </button>
+                          </div>
                           <button
-                            onClick={() => handleReduce(asset.symbol)}
-                            className="px-2 py-1 bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 rounded-lg text-xs hover:bg-red-100 dark:hover:bg-red-900 transition"
+                            type="button"
+                            onClick={() => setReduceQty(prev => ({ ...prev, [asset.symbol]: String(asset.manualQuantity) }))}
+                            className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                           >
-                            차감
+                            최대 {asset.manualQuantity.toLocaleString()}주 차감 가능
                           </button>
                         </div>
                       ) : (

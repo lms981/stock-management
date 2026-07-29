@@ -68,6 +68,7 @@ export interface AssetSummary {
   symbol: string;
   name: string;
   quantity: number;
+  manualQuantity: number;
   averagePurchasePrice: number;
   lastPrice: number;
   totalPurchaseAmount: number;
@@ -218,12 +219,51 @@ export interface CandleResponse {
   nextBefore: string | null;
 }
 
-export const getCandles = (symbol: string, interval: '1m' | '1d' = '1d', count = 60) =>
+export const getCandles = (symbol: string, interval: '1m' | '1d' = '1d', count = 60, signal?: AbortSignal) =>
   axios
     .get<CandleResponse>(`${API_BASE}/toss/candles/${encodeURIComponent(symbol)}`, {
       params: { interval, count },
+      signal,
     })
     .then(res => res.data);
+
+// 정확한 심볼로 종목 조회 (토스 API는 종목명 자유 검색을 지원하지 않음 - 심볼 조회 + 랭킹만 가능)
+export interface StockLookupEntry {
+  symbol: string;
+  name: string;
+  englishName: string;
+  market: string;
+  securityType: string;
+  status: string;
+  currency: string;
+  lastPrice: string | null;
+}
+
+export const getStockLookup = (symbols: string) =>
+  axios.get<StockLookupEntry[]>(`${API_BASE}/toss/stocks`, { params: { symbols } }).then(res => res.data);
+
+export type RankingType =
+  | 'MARKET_TRADING_AMOUNT'
+  | 'MARKET_TRADING_VOLUME'
+  | 'TOP_GAINERS'
+  | 'TOP_LOSERS'
+  | 'TOSS_SECURITIES_TRADING_AMOUNT'
+  | 'TOSS_SECURITIES_TRADING_VOLUME';
+
+export type RankingDuration = 'realtime' | '1d' | '1w' | '1mo' | '3mo' | '6mo' | '1y';
+
+export interface RankingEntry {
+  rank: number;
+  symbol: string;
+  name: string;
+  currency: string;
+  price: { lastPrice: string; basePrice: string; changeRate: string };
+  tradingVolume: string;
+  tradingAmount: string;
+}
+
+export const getRankings = (params: { type: RankingType; marketCountry: 'KR' | 'US'; duration?: RankingDuration; count?: number }) =>
+  axios.get<RankingEntry[]>(`${API_BASE}/toss/rankings`, { params }).then(res => res.data);
 
 // 주요 지수(S&P500, 나스닥종합) 일봉 차트 - 실제 선물/분봉은 현재 FMP 플랜에서 미제공이라 지수로 대체
 export type MarketIndex = 'SP500' | 'NASDAQ';
@@ -315,9 +355,9 @@ export interface OrderHistoryResponse {
   hasNext: boolean;
 }
 
-export const getOrders = (symbol?: string, limit = 20) =>
+export const getOrders = (symbol?: string, limit = 20, signal?: AbortSignal) =>
   axios
-    .get<OrderHistoryResponse>(`${API_BASE}/toss/orders`, { params: { symbol, limit } })
+    .get<OrderHistoryResponse>(`${API_BASE}/toss/orders`, { params: { symbol, limit }, signal })
     .then(res => res.data);
 
 export interface DividendEntry {
@@ -338,8 +378,8 @@ export interface DividendsResponse {
   dividends: DividendEntry[];
 }
 
-export const getDividends = (symbol: string) =>
-  axios.get<DividendsResponse>(`${API_BASE}/portfolio/dividends/${encodeURIComponent(symbol)}`).then(res => res.data);
+export const getDividends = (symbol: string, signal?: AbortSignal) =>
+  axios.get<DividendsResponse>(`${API_BASE}/portfolio/dividends/${encodeURIComponent(symbol)}`, { signal }).then(res => res.data);
 
 export interface EarningsEntry {
   symbol: string;
@@ -358,8 +398,8 @@ export interface EarningsResponse {
   history: EarningsEntry[];
 }
 
-export const getEarnings = (symbol: string) =>
-  axios.get<EarningsResponse>(`${API_BASE}/portfolio/earnings/${encodeURIComponent(symbol)}`).then(res => res.data);
+export const getEarnings = (symbol: string, signal?: AbortSignal) =>
+  axios.get<EarningsResponse>(`${API_BASE}/portfolio/earnings/${encodeURIComponent(symbol)}`, { signal }).then(res => res.data);
 
 // 실제로 받은 배당금 기록
 export interface DividendHistoryEntry {

@@ -44,6 +44,7 @@ class AssetSummaryResponse(BaseModel):
     symbol: str
     name: str
     quantity: float
+    manualQuantity: float        # 수동 등록분 중 남은 수량 (수동 차감 가능한 최대 수량)
     averagePurchasePrice: float  # 가중평균 평단가
     lastPrice: float             # 최신가
     totalPurchaseAmount: float   # 총 매수금액 (원본 통화 기준)

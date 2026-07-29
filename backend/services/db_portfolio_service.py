@@ -31,6 +31,7 @@ def _to_summary(
         symbol=asset.symbol,
         name=asset.name,
         quantity=asset.quantity,
+        manualQuantity=asset.manual_quantity or 0.0,
         averagePurchasePrice=round(asset.average_purchase_price, 2),
         lastPrice=asset.last_price,
         totalPurchaseAmount=round(purchase_amount, 2),

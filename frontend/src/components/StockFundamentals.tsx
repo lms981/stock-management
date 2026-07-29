@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import axios from 'axios';
 import { TrendingUp, Calendar } from 'lucide-react';
 import { getDividends, getEarnings, type DividendsResponse, type EarningsResponse } from '../api';
 
@@ -20,17 +21,20 @@ const StockFundamentals: React.FC<Props> = ({ symbol, currency }) => {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    Promise.all([getDividends(symbol), getEarnings(symbol)])
+    Promise.all([getDividends(symbol, controller.signal), getEarnings(symbol, controller.signal)])
       .then(([d, e]) => {
         setDividends(d);
         setEarnings(e);
       })
-      .catch(() => {
+      .catch(err => {
+        if (axios.isCancel(err)) return;
         setDividends({ available: false, dividends: [] });
         setEarnings({ available: false, next: null, history: [] });
       })
       .finally(() => setLoading(false));
+    return () => controller.abort();
   }, [symbol]);
 
   if (loading) {
