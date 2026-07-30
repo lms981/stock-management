@@ -27,10 +27,17 @@ def _format_message(mode: str, trigger: str, status: str, items: List[Dict[str, 
     else:
         for item in actionable:
             action_label = "매수" if item["action"] == "BUY" else "매도"
+            qty = item.get("estimatedQuantity")
+            if qty is None:
+                qty_label = ""
+            elif item.get("currency") == "USD":
+                qty_label = f"{qty:,.4f}".rstrip("0").rstrip(".") + "주 · "
+            else:
+                qty_label = f"{int(qty):,}주 · "
             line = (
                 f"- {item.get('name') or item['symbol']}({item['symbol']}): "
                 f"{item['currentWeightPct']:.1f}% → 목표 {item['targetWeightPct']:.1f}% "
-                f"({action_label} {item['tradeValueKrw']:,.0f}원)"
+                f"({action_label} {qty_label}{item['tradeValueKrw']:,.0f}원)"
             )
             if item.get("error"):
                 line += f" ⚠️ 실패: {item['error']}"

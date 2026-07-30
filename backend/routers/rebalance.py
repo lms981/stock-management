@@ -73,6 +73,7 @@ def read_settings(current_user: models.User = Depends(auth_service.get_current_u
         driftThresholdPct=current_user.rebalance_drift_threshold_pct,
         tradeCapKrw=current_user.rebalance_trade_cap_krw,
         scheduleTime=current_user.rebalance_schedule_time,
+        intervalMonths=current_user.rebalance_interval_months or 1,
         hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
     )
 
@@ -93,6 +94,8 @@ def update_settings(
         current_user.rebalance_trade_cap_krw = payload.tradeCapKrw
     if payload.scheduleTime is not None:
         current_user.rebalance_schedule_time = payload.scheduleTime
+    if payload.intervalMonths is not None:
+        current_user.rebalance_interval_months = payload.intervalMonths
     if payload.slackWebhookUrl is not None:
         current_user.slack_webhook_url_encrypted = (
             security.encrypt_value(payload.slackWebhookUrl) if payload.slackWebhookUrl else None
@@ -106,6 +109,7 @@ def update_settings(
         driftThresholdPct=current_user.rebalance_drift_threshold_pct,
         tradeCapKrw=current_user.rebalance_trade_cap_krw,
         scheduleTime=current_user.rebalance_schedule_time,
+        intervalMonths=current_user.rebalance_interval_months or 1,
         hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
     )
 

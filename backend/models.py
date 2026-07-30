@@ -81,8 +81,17 @@ class User(Base):
     rebalance_drift_threshold_pct = Column(Float, default=3.0)   # 목표 대비 이 %p 이상 벗어난 종목만 대상
     rebalance_trade_cap_krw = Column(Float, nullable=True)       # AUTO 모드 1회 총 거래금액 상한 (원화 환산)
     rebalance_schedule_time = Column(String, nullable=True)      # "HH:MM" (KST). null이면 자동 스케줄 비활성
-    rebalance_last_run_date = Column(String, nullable=True)      # "YYYY-MM-DD" 스케줄러 중복 실행 방지용 (내부 전용)
+    rebalance_interval_months = Column(Integer, default=1)       # N개월마다 실행 (1=매월, 3=분기 등)
+    rebalance_last_run_date = Column(String, nullable=True)      # "YYYY-MM-DD" 마지막 실행일 (주기 계산 기준 + 중복 실행 방지)
     slack_webhook_url_encrypted = Column(String, nullable=True)  # security.encrypt_value 로 암호화
+
+    # 대시보드 "시장 지수" 위젯에서 나스닥/S&P500 흐름을 가늠하는 대용 ETF (보유 종목의 등락률을 그대로 사용)
+    nasdaq_proxy_symbol = Column(String, default="QQQM")
+    sp500_proxy_symbol = Column(String, default="SPYM")
+
+    # My Stocks의 현금(KRW/USD) 가상 자산이 속한 보유 자산 그룹 - 현금은 실제 Asset row가 아니라 group_id를 여기 별도 저장
+    cash_krw_group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)
+    cash_usd_group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)
 
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -125,14 +134,6 @@ class DividendHistory(Base):
     paid_at = Column(DateTime, nullable=False)        # 배당 지급일
     memo = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-
-
-class IndexHistoryCache(Base):
-    __tablename__ = "index_history_cache"
-
-    index = Column(String, primary_key=True)   # SP500, NASDAQ
-    data = Column(String, nullable=False)       # JSON으로 직렬화된 캔들 리스트
-    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
 
 class FmpDataCache(Base):

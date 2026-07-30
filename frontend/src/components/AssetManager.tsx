@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { ArrowUp, ArrowDown, ArrowUpDown, Pencil, X, Check, Trash2 } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, ChevronDown, ChevronRight, Pencil, X, Check, Trash2 } from 'lucide-react';
 import {
   addManualAsset,
   getAssets,
@@ -12,8 +12,14 @@ import {
   renameHoldingGroup,
   deleteHoldingGroup,
   assignAssetGroup,
+  getExchangeBalance,
+  getUsdKrwRate,
+  getCashGroup,
+  updateCashGroup,
   type AssetSummary,
   type HoldingGroup,
+  type UserBalance,
+  type CashGroupSettings,
 } from '../api';
 import StockDetailModal from './StockDetailModal';
 
@@ -21,6 +27,7 @@ const ASSET_TYPE_STYLES: Record<string, string> = {
   ETF: 'bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400',
   STOCK: 'bg-teal-50 dark:bg-teal-950 text-teal-600 dark:text-teal-400',
   UNKNOWN: 'bg-gray-50 dark:bg-gray-800 text-gray-400 dark:text-gray-500',
+  CASH: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
 };
 
 type SortKey = 'name' | 'source' | 'quantity' | 'averagePurchasePrice' | 'lastPrice' | 'dailyChangeRate' | 'totalProfitLoss' | 'profitRate';
@@ -41,7 +48,43 @@ const SOURCE_STYLES: Record<string, string> = {
   TOSS: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400',
   MANUAL: 'bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400',
   MIXED: 'bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400',
+  CASH: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
 };
+
+// 환전 화면에 등록된 KRW/USD 잔액을 My Stocks에도 반영하기 위한 가상(로컬 전용) 자산 - 실제 Asset DB row가 아니므로 id는 음수 고정값 사용
+const makeCashAsset = (
+  currency: 'KRW' | 'USD',
+  amount: number,
+  evaluationAmountKrw: number,
+  groupId: number | null,
+  groupName: string | null
+): AssetSummary => ({
+  id: currency === 'KRW' ? -1 : -2,
+  symbol: currency,
+  name: '현금',
+  quantity: amount,
+  manualQuantity: 0,
+  averagePurchasePrice: 1,
+  lastPrice: 1,
+  dailyChangeRate: null,
+  totalPurchaseAmount: amount,
+  totalEvaluationAmount: amount,
+  totalProfitLoss: 0,
+  profitRate: 0,
+  currency,
+  source: 'CASH',
+  purchaseAmountKrw: evaluationAmountKrw,
+  evaluationAmountKrw,
+  profitLossKrw: 0,
+  assetType: 'CASH',
+  sector: null,
+  benchmarkIndex: null,
+  logoUrl: null,
+  strategyTags: [],
+  classificationSource: 'API',
+  groupId,
+  groupName,
+});
 
 const extractErrorMessage = (err: unknown, fallback: string) => {
   if (axios.isAxiosError(err)) {
@@ -86,6 +129,9 @@ const emptyForm = {
 
 const AssetManager: React.FC = () => {
   const [assets, setAssets] = useState<AssetSummary[]>([]);
+  const [cashBalance, setCashBalance] = useState<UserBalance | null>(null);
+  const [usdKrwRate, setUsdKrwRate] = useState<number | null>(null);
+  const [cashGroup, setCashGroup] = useState<CashGroupSettings | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +151,7 @@ const AssetManager: React.FC = () => {
   const [renamingGroupId, setRenamingGroupId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [confirmingDeleteGroupId, setConfirmingDeleteGroupId] = useState<number | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
   const handleSort = (key: SortKey) => {
     setSortConfig(prev => {
@@ -114,11 +161,29 @@ const AssetManager: React.FC = () => {
     });
   };
 
+  // 환전 화면에 등록된 현금 잔액을 로컬에서만 자산 목록에 합쳐서 비중 계산에 포함 (백엔드에는 저장하지 않음, 그룹 배정만 백엔드에 저장)
+  const cashAssets = useMemo<AssetSummary[]>(() => {
+    if (!cashBalance) return [];
+    const groupName = (groupId: number | null) => (groupId != null ? groups.find(g => g.id === groupId)?.name ?? null : null);
+    const list: AssetSummary[] = [];
+    if (cashBalance.krw_balance > 0) {
+      const groupId = cashGroup?.krwGroupId ?? null;
+      list.push(makeCashAsset('KRW', cashBalance.krw_balance, cashBalance.krw_balance, groupId, groupName(groupId)));
+    }
+    if (cashBalance.usd_balance > 0 && usdKrwRate) {
+      const groupId = cashGroup?.usdGroupId ?? null;
+      list.push(makeCashAsset('USD', cashBalance.usd_balance, cashBalance.usd_balance * usdKrwRate, groupId, groupName(groupId)));
+    }
+    return list;
+  }, [cashBalance, usdKrwRate, cashGroup, groups]);
+
+  const displayAssets = useMemo(() => [...assets, ...cashAssets], [assets, cashAssets]);
+
   const sortedAssets = useMemo(() => {
-    if (!sortConfig) return assets;
+    if (!sortConfig) return displayAssets;
     const { key, direction } = sortConfig;
     const factor = direction === 'asc' ? 1 : -1;
-    return [...assets].sort((a, b) => {
+    return [...displayAssets].sort((a, b) => {
       const av = a[key];
       const bv = b[key];
       if (typeof av === 'string' && typeof bv === 'string') {
@@ -126,7 +191,7 @@ const AssetManager: React.FC = () => {
       }
       return (((av as number | null) ?? 0) - ((bv as number | null) ?? 0)) * factor;
     });
-  }, [assets, sortConfig]);
+  }, [displayAssets, sortConfig]);
 
   const filteredAssets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -158,6 +223,9 @@ const AssetManager: React.FC = () => {
   useEffect(() => {
     fetchAssets();
     fetchGroups();
+    getExchangeBalance().then(setCashBalance).catch(() => {});
+    getUsdKrwRate().then(r => setUsdKrwRate(r.rate)).catch(() => {});
+    getCashGroup().then(setCashGroup).catch(() => {});
     // 백엔드가 1분마다 토스와 자동 동기화하므로, 화면도 같은 주기로 조용히 새로고침
     const interval = setInterval(() => fetchAssets(true), 60_000);
     return () => clearInterval(interval);
@@ -186,7 +254,7 @@ const AssetManager: React.FC = () => {
     return sections;
   }, [filteredAssets, groups]);
 
-  const totalEvaluationKrw = useMemo(() => assets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0), [assets]);
+  const totalEvaluationKrw = useMemo(() => displayAssets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0), [displayAssets]);
 
   const groupSummary = (groupAssets: AssetSummary[]) => {
     const purchase = groupAssets.reduce((sum, a) => sum + a.purchaseAmountKrw, 0);
@@ -195,6 +263,18 @@ const AssetManager: React.FC = () => {
     const profitRate = purchase > 0 ? (profitLoss / purchase) * 100 : 0;
     const shareOfTotal = totalEvaluationKrw > 0 ? (evaluation / totalEvaluationKrw) * 100 : 0;
     return { profitLoss, profitRate, shareOfTotal };
+  };
+
+  const groupKey = (groupId: number | null) => String(groupId ?? 'ungrouped');
+
+  const toggleGroupCollapsed = (groupId: number | null) => {
+    const key = groupKey(groupId);
+    setCollapsedGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
@@ -243,6 +323,15 @@ const AssetManager: React.FC = () => {
     try {
       const updated = await assignAssetGroup(assetId, groupId);
       setAssets(prev => prev.map(a => (a.id === assetId ? updated : a)));
+    } catch (err) {
+      setError(extractErrorMessage(err, '그룹 배정에 실패했습니다.'));
+    }
+  };
+
+  const handleAssignCashGroup = async (currency: 'KRW' | 'USD', groupId: number | null) => {
+    setError(null);
+    try {
+      setCashGroup(await updateCashGroup(currency, groupId));
     } catch (err) {
       setError(extractErrorMessage(err, '그룹 배정에 실패했습니다.'));
     }
@@ -367,7 +456,7 @@ const AssetManager: React.FC = () => {
       )}
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <div className="flex justify-between items-center mb-6 gap-3">
+        <div className="flex justify-between items-center mb-1 gap-3">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 shrink-0">보유 자산</h3>
           <div className="flex gap-2 items-center">
             <input
@@ -391,14 +480,15 @@ const AssetManager: React.FC = () => {
             </button>
           </div>
         </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-6">현금(KRW/USD) 잔액은 환전 탭에서 등록한 값이 자동으로 반영됩니다.</p>
 
         {loading && <div className="p-8 text-gray-700 dark:text-gray-300">불러오는 중...</div>}
 
-        {!loading && assets.length === 0 && (
+        {!loading && displayAssets.length === 0 && (
           <div className="p-8 text-gray-500 dark:text-gray-400">등록된 자산이 없습니다.</div>
         )}
 
-        {!loading && assets.length > 0 && filteredAssets.length === 0 && (
+        {!loading && displayAssets.length > 0 && filteredAssets.length === 0 && (
           <div className="p-8 text-gray-500 dark:text-gray-400">검색 결과가 없습니다.</div>
         )}
 
@@ -432,12 +522,21 @@ const AssetManager: React.FC = () => {
               <tbody>
                 {groupedSections.map(section => {
                   const summary = groupSummary(section.assets);
+                  const collapsed = collapsedGroups.has(groupKey(section.groupId));
                   return (
                     <React.Fragment key={section.groupId ?? 'ungrouped'}>
-                      <tr className="bg-gray-50 dark:bg-gray-800/60">
+                      <tr
+                        onClick={() => toggleGroupCollapsed(section.groupId)}
+                        className="bg-gray-50 dark:bg-gray-800/60 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                      >
                         <td colSpan={COLUMNS.length + 3} className="px-4 py-2">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
+                              {collapsed ? (
+                                <ChevronRight size={14} className="text-gray-400 dark:text-gray-500" />
+                              ) : (
+                                <ChevronDown size={14} className="text-gray-400 dark:text-gray-500" />
+                              )}
                               <span className="font-semibold text-gray-900 dark:text-gray-100">{section.name}</span>
                               <span className="text-xs text-gray-400 dark:text-gray-500">{section.assets.length}종목</span>
                               <span className="text-xs text-gray-400 dark:text-gray-500">· 전체 비중 {summary.shareOfTotal.toFixed(1)}%</span>
@@ -453,11 +552,11 @@ const AssetManager: React.FC = () => {
                           </div>
                         </td>
                       </tr>
-                      {section.assets.map(asset => (
+                      {!collapsed && section.assets.map(asset => (
                 <tr
                   key={asset.id}
-                  onClick={() => setSelectedAsset(asset)}
-                  className="border-b border-gray-50 dark:border-gray-800/60 cursor-pointer hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition-colors"
+                  onClick={() => asset.source !== 'CASH' && setSelectedAsset(asset)}
+                  className={`border-b border-gray-50 dark:border-gray-800/60 transition-colors ${asset.source === 'CASH' ? '' : 'cursor-pointer hover:bg-gray-50/70 dark:hover:bg-gray-800/40'}`}
                 >
                   <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
                     <div className="flex items-center gap-2">
@@ -483,19 +582,28 @@ const AssetManager: React.FC = () => {
                             {tag}
                           </span>
                         ))}
-                        <button
-                          onClick={() => openClassificationEdit(asset)}
-                          className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
-                          title="분류 수정"
-                        >
-                          <Pencil size={12} />
-                        </button>
+                        {asset.source !== 'CASH' && (
+                          <button
+                            onClick={() => openClassificationEdit(asset)}
+                            className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                            title="분류 수정"
+                          >
+                            <Pencil size={12} />
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
                       <select
                         value={asset.groupId ?? ''}
-                        onChange={e => handleAssignGroup(asset.id, e.target.value ? Number(e.target.value) : null)}
+                        onChange={e => {
+                          const groupId = e.target.value ? Number(e.target.value) : null;
+                          if (asset.source === 'CASH') {
+                            handleAssignCashGroup(asset.currency as 'KRW' | 'USD', groupId);
+                          } else {
+                            handleAssignGroup(asset.id, groupId);
+                          }
+                        }}
                         className="text-xs bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded px-1 py-0.5 text-gray-500 dark:text-gray-400"
                       >
                         <option value="">미분류</option>
@@ -510,8 +618,8 @@ const AssetManager: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-4 py-4">{asset.quantity.toLocaleString()}</td>
-                    <td className="px-4 py-4">{asset.averagePurchasePrice.toLocaleString()}</td>
-                    <td className="px-4 py-4">{asset.lastPrice.toLocaleString()}</td>
+                    <td className="px-4 py-4">{asset.source === 'CASH' ? '-' : asset.averagePurchasePrice.toLocaleString()}</td>
+                    <td className="px-4 py-4">{asset.source === 'CASH' ? '-' : asset.lastPrice.toLocaleString()}</td>
                     <td
                       className={`px-4 py-4 font-medium ${
                         asset.dailyChangeRate == null
@@ -530,7 +638,7 @@ const AssetManager: React.FC = () => {
                       {asset.profitRate.toFixed(2)}%
                     </td>
                     <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
-                      {asset.source !== 'TOSS' ? (
+                      {asset.source !== 'TOSS' && asset.source !== 'CASH' ? (
                         <div>
                           <div className="flex gap-1">
                             <input

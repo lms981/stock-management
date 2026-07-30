@@ -77,11 +77,11 @@ export interface AssetSummary {
   totalProfitLoss: number;
   profitRate: number;
   currency: string;
-  source: 'MANUAL' | 'TOSS' | 'MIXED';
+  source: 'MANUAL' | 'TOSS' | 'MIXED' | 'CASH';
   purchaseAmountKrw: number;
   evaluationAmountKrw: number;
   profitLossKrw: number;
-  assetType: 'STOCK' | 'ETF' | 'UNKNOWN';
+  assetType: 'STOCK' | 'ETF' | 'UNKNOWN' | 'CASH';
   sector: string | null;
   benchmarkIndex: string | null;
   logoUrl: string | null;
@@ -290,17 +290,45 @@ export interface RankingEntry {
 export const getRankings = (params: { type: RankingType; marketCountry: 'KR' | 'US'; duration?: RankingDuration; count?: number }) =>
   axios.get<RankingEntry[]>(`${API_BASE}/toss/rankings`, { params }).then(res => res.data);
 
-// 주요 지수(S&P500, 나스닥종합) 일봉 차트 - 실제 선물/분봉은 현재 FMP 플랜에서 미제공이라 지수로 대체
-export type MarketIndex = 'SP500' | 'NASDAQ';
-
-export interface IndexHistoryResponse {
-  available: boolean;
-  reason?: 'NO_API_KEY' | 'PREMIUM_REQUIRED' | 'UNAVAILABLE' | 'UNKNOWN_INDEX';
-  candles: Candle[];
+// 대시보드 "시장 지수" 위젯에서 나스닥/S&P500 대용으로 쓸 ETF 심볼 - 보유 종목의 등락률을 그대로 보여줌
+export interface MarketProxySettings {
+  nasdaqSymbol: string;
+  sp500Symbol: string;
 }
 
-export const getIndexHistory = (index: MarketIndex) =>
-  axios.get<IndexHistoryResponse>(`${API_BASE}/portfolio/index-history/${index}`).then(res => res.data);
+export interface MarketProxySettingsInput {
+  nasdaqSymbol?: string;
+  sp500Symbol?: string;
+}
+
+export const getMarketProxySettings = () =>
+  axios.get<MarketProxySettings>(`${API_BASE}/portfolio/market-proxy`).then(res => res.data);
+
+export const updateMarketProxySettings = (payload: MarketProxySettingsInput) =>
+  axios.put<MarketProxySettings>(`${API_BASE}/portfolio/market-proxy`, payload).then(res => res.data);
+
+// 임의 심볼(보유 여부 무관)의 실시간가 + 등락률 조회 - 전일 종가 대비 직접 계산되므로 휴장일 등은 다소 오차 가능
+export interface QuoteResponse {
+  symbol: string;
+  currency: string;
+  lastPrice: number;
+  changeRatePct: number | null;
+}
+
+export const getQuote = (symbol: string) =>
+  axios.get<QuoteResponse>(`${API_BASE}/toss/quote/${encodeURIComponent(symbol)}`).then(res => res.data);
+
+// My Stocks 현금(KRW/USD)의 보유 자산 그룹 배정 - 현금은 실제 Asset row가 아니라 통화별로 그룹을 저장/조회
+export interface CashGroupSettings {
+  krwGroupId: number | null;
+  usdGroupId: number | null;
+}
+
+export const getCashGroup = () =>
+  axios.get<CashGroupSettings>(`${API_BASE}/portfolio/cash-group`).then(res => res.data);
+
+export const updateCashGroup = (currency: 'KRW' | 'USD', groupId: number | null) =>
+  axios.put<CashGroupSettings>(`${API_BASE}/portfolio/cash-group/${currency}`, { groupId }).then(res => res.data);
 
 // AI(Gemini) 포트폴리오 분석 - 참고용 코멘터리이며 투자 자문이 아님
 export interface PortfolioAiAnalysis {
@@ -589,6 +617,7 @@ export interface RebalanceSettings {
   driftThresholdPct: number;
   tradeCapKrw: number | null;
   scheduleTime: string | null; // "HH:MM"
+  intervalMonths: number; // N개월마다 실행 (1=매월, 3=분기 등)
   hasSlackWebhook: boolean;
 }
 
@@ -598,6 +627,7 @@ export interface RebalanceSettingsInput {
   driftThresholdPct?: number;
   tradeCapKrw?: number;
   scheduleTime?: string;
+  intervalMonths?: number;
   slackWebhookUrl?: string; // 빈 문자열이면 연동 해제
 }
 

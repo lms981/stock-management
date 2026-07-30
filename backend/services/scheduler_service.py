@@ -1,5 +1,6 @@
 # services/scheduler_service.py
 import asyncio
+import calendar
 import datetime
 import logging
 from typing import Optional
@@ -39,7 +40,16 @@ async def _sync_loop():
         await asyncio.sleep(SYNC_INTERVAL_SECONDS)
 
 
-# 매 분마다 깨어나서, 사용자가 설정한 시각(KST)이 지났고 오늘 아직 실행 안 했으면 리밸런싱을 1회 실행한다.
+# 마지막 실행일에 사용자가 설정한 개월 수(interval_months)를 더한 날짜를 반환한다 (예: 1/31 + 1개월 -> 2/28)
+def _add_months(d: datetime.date, months: int) -> datetime.date:
+    month_index = d.month - 1 + months
+    year = d.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(d.day, calendar.monthrange(year, month)[1])
+    return datetime.date(year, month, day)
+
+
+# 매 분마다 깨어나서, 사용자가 설정한 시각(KST)이 지났고 마지막 실행일로부터 설정한 주기(개월)가 지났으면 리밸런싱을 1회 실행한다.
 async def _rebalance_loop():
     while True:
         try:
@@ -48,11 +58,17 @@ async def _rebalance_loop():
                 user = db.query(models.User).filter(models.User.id == DEFAULT_USER_ID).first()
                 if user and user.rebalance_mode != "OFF" and user.rebalance_schedule_time:
                     now_kst = datetime.datetime.utcnow() + KST_OFFSET
-                    today_str = now_kst.strftime("%Y-%m-%d")
+                    today = now_kst.date()
+                    today_str = today.strftime("%Y-%m-%d")
                     current_hm = now_kst.strftime("%H:%M")
 
-                    already_ran_today = user.rebalance_last_run_date == today_str
-                    if not already_ran_today and current_hm >= user.rebalance_schedule_time:
+                    if user.rebalance_last_run_date:
+                        last_run = datetime.datetime.strptime(user.rebalance_last_run_date, "%Y-%m-%d").date()
+                        due = today >= _add_months(last_run, user.rebalance_interval_months or 1)
+                    else:
+                        due = True
+
+                    if due and current_hm >= user.rebalance_schedule_time:
                         manager = auth_service.get_user_toss_manager(user)
                         plan = await rebalance_service.compute_plan(db, user)
                         await rebalance_service.execute_plan(db, user, manager, plan, mode=user.rebalance_mode, trigger="SCHEDULED")

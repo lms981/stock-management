@@ -59,6 +59,37 @@ async def read_orderbook(symbol: str, current_user: models.User = Depends(auth_s
     return result.get("result", result)
 
 
+# 임의 심볼(보유 여부 무관)의 실시간가 + 등락률 조회.
+# 토스 /api/v1/prices 응답에는 등락률 필드가 없어서, 실시간가 대비 전일 종가(1일봉 캔들)로 직접 계산한다.
+# (휴장일 등으로 당일 캔들이 아직 없으면 최근 두 캔들 간 등락률이 되어 실제와 다를 수 있음)
+@router.get("/quote/{symbol}")
+async def read_quote(symbol: str, current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    prices_result, candles_result = await asyncio.gather(
+        get_prices(symbol, manager=manager),
+        get_candles(symbol, interval="1d", count=2, manager=manager),
+    )
+    if prices_result.get("status") == "ERROR" or not prices_result.get("result"):
+        raise HTTPException(status_code=404, detail="종목의 현재가를 가져오지 못했습니다.")
+
+    price_info = prices_result["result"][0]
+    last_price = float(price_info["lastPrice"])
+
+    candles = candles_result.get("result", {}).get("candles", []) if candles_result.get("status") != "ERROR" else []
+    change_rate_pct = None
+    if len(candles) >= 2:
+        prev_close = float(candles[1]["closePrice"])
+        if prev_close > 0:
+            change_rate_pct = (last_price - prev_close) / prev_close * 100
+
+    return {
+        "symbol": price_info["symbol"],
+        "currency": price_info["currency"],
+        "lastPrice": last_price,
+        "changeRatePct": change_rate_pct,
+    }
+
+
 # 정확한 심볼로 종목 조회 (토스 API는 종목명 자유 검색을 지원하지 않아, 심볼 조회 + 랭킹 목록으로 대신함)
 @router.get("/stocks")
 async def read_stocks(

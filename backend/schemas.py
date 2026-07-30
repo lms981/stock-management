@@ -257,6 +257,20 @@ class DividendHistoryResponse(BaseModel):
     class Config:
         from_attributes = True
 
+# 대시보드 "시장 지수" 위젯에서 나스닥/S&P500 흐름을 가늠하는 대용 ETF 심볼 (보유 종목의 등락률을 그대로 사용)
+class MarketProxyResponse(BaseModel):
+    nasdaqSymbol: str
+    sp500Symbol: str
+
+class MarketProxyUpdate(BaseModel):
+    nasdaqSymbol: Optional[str] = Field(None, min_length=1)
+    sp500Symbol: Optional[str] = Field(None, min_length=1)
+
+# My Stocks 현금(KRW/USD) 가상 자산의 보유 자산 그룹 배정 조회 응답
+class CashGroupResponse(BaseModel):
+    krwGroupId: Optional[int] = None
+    usdGroupId: Optional[int] = None
+
 # 종목별 리밸런싱 목표 비중 - 개별 종목 단위로 지정 (합이 100일 필요는 없음, 일부 종목만 관리 가능)
 class RebalanceTargetInput(BaseModel):
     symbol: str = Field(..., min_length=1)
@@ -283,6 +297,7 @@ class RebalanceSettingsResponse(BaseModel):
     driftThresholdPct: float
     tradeCapKrw: Optional[float] = None
     scheduleTime: Optional[str] = None  # "HH:MM" (KST)
+    intervalMonths: int = 1             # N개월마다 실행 (1=매월, 3=분기 등)
     hasSlackWebhook: bool
 
 class RebalanceSettingsUpdate(BaseModel):
@@ -291,6 +306,7 @@ class RebalanceSettingsUpdate(BaseModel):
     driftThresholdPct: Optional[float] = Field(None, ge=0, le=100)
     tradeCapKrw: Optional[float] = Field(None, ge=0)
     scheduleTime: Optional[str] = Field(None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
+    intervalMonths: Optional[int] = Field(None, ge=1, le=24)
     slackWebhookUrl: Optional[str] = None  # 빈 문자열이면 연동 해제
 
 # 리밸런싱 실행 이력 - details는 DB에 JSON 문자열로 저장되어 있어 라우터에서 json.loads 후 채워 넣는다

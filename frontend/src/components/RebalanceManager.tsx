@@ -56,7 +56,7 @@ const RebalanceManager: React.FC = () => {
   const [driftThresholdPct, setDriftThresholdPct] = useState('3');
   const [tradeCapKrw, setTradeCapKrw] = useState('');
   const [scheduleTime, setScheduleTime] = useState('');
-  const [slackWebhookInput, setSlackWebhookInput] = useState('');
+  const [intervalMonths, setIntervalMonths] = useState('1');
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
@@ -90,6 +90,7 @@ const RebalanceManager: React.FC = () => {
       setDriftThresholdPct(String(res.driftThresholdPct));
       setTradeCapKrw(res.tradeCapKrw != null ? String(res.tradeCapKrw) : '');
       setScheduleTime(res.scheduleTime ?? '');
+      setIntervalMonths(String(res.intervalMonths));
     });
   };
 
@@ -141,27 +142,14 @@ const RebalanceManager: React.FC = () => {
         driftThresholdPct: Number(driftThresholdPct),
         tradeCapKrw: tradeCapKrw ? Number(tradeCapKrw) : undefined,
         scheduleTime: scheduleTime || undefined,
-        ...(slackWebhookInput.trim() ? { slackWebhookUrl: slackWebhookInput.trim() } : {}),
+        intervalMonths: Number(intervalMonths),
       });
       setSettings(updated);
-      setSlackWebhookInput('');
       setSettingsMessage('저장했습니다.');
     } catch (err) {
       setSettingsError(extractErrorMessage(err, '설정 저장에 실패했습니다.'));
     } finally {
       setSettingsSaving(false);
-    }
-  };
-
-  const handleDisconnectSlack = async () => {
-    setSettingsError(null);
-    setSettingsMessage(null);
-    try {
-      const updated = await updateRebalanceSettings({ slackWebhookUrl: '' });
-      setSettings(updated);
-      setSettingsMessage('Slack 연동을 해제했습니다.');
-    } catch (err) {
-      setSettingsError(extractErrorMessage(err, '연동 해제에 실패했습니다.'));
     }
   };
 
@@ -267,7 +255,7 @@ const RebalanceManager: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">오차 임계치 (%p)</label>
               <input value={driftThresholdPct} onChange={e => setDriftThresholdPct(e.target.value)} placeholder="3" className={inputClass} />
@@ -282,34 +270,24 @@ const RebalanceManager: React.FC = () => {
               <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">예약 실행 시각 (KST)</label>
               <input type="time" value={scheduleTime} onChange={e => setScheduleTime(e.target.value)} className={inputClass} />
             </div>
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">리밸런싱 주기</label>
+              <select value={intervalMonths} onChange={e => setIntervalMonths(e.target.value)} className={inputClass}>
+                <option value="1">매월</option>
+                <option value="2">2개월마다</option>
+                <option value="3">3개월마다(분기)</option>
+                <option value="6">6개월마다(반기)</option>
+                <option value="12">매년</option>
+              </select>
+            </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs text-gray-500 dark:text-gray-400">Slack 웹훅 URL</label>
-              {settings?.hasSlackWebhook && (
-                <span className="text-[11px] text-green-600 dark:text-green-400">연동됨</span>
-              )}
+          {settings && !settings.hasSlackWebhook && (
+            <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 text-xs">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span>Slack이 연동되어 있지 않으면 알림이 제한될 수 있어요. Settings 메뉴에서 Slack 웹훅을 연동해주세요.</span>
             </div>
-            <div className="flex gap-2">
-              <input
-                value={slackWebhookInput}
-                onChange={e => setSlackWebhookInput(e.target.value)}
-                type="password"
-                placeholder={settings?.hasSlackWebhook ? '변경하려면 새 웹훅 URL 입력' : 'https://hooks.slack.com/services/...'}
-                className={inputClass}
-              />
-              {settings?.hasSlackWebhook && (
-                <button
-                  type="button"
-                  onClick={handleDisconnectSlack}
-                  className="px-3 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition whitespace-nowrap"
-                >
-                  연동 해제
-                </button>
-              )}
-            </div>
-          </div>
+          )}
 
           <button
             type="submit"

@@ -82,6 +82,16 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
                 elif info["tossValueKrw"] <= 0:
                     item["note"] = "전량 수동 등록분이라 매도할 토스 보유 수량이 없어 조정하지 못했습니다."
 
+        # 슬랙 알림에 "몇 주 매수/매도" 상세를 보여주기 위한 예상 수량 (실제 주문 수량과 동일한 방식으로 계산)
+        item["estimatedQuantity"] = None
+        if item["action"] in ("BUY", "SELL") and info["lastPrice"]:
+            fx = rate if info["currency"] == "USD" else 1.0
+            price_krw = info["lastPrice"] * fx
+            if price_krw > 0:
+                raw_qty = item["tradeValueKrw"] / price_krw
+                qty = round(raw_qty, 4) if info["currency"] == "USD" else math.floor(raw_qty)
+                item["estimatedQuantity"] = qty if qty > 0 else None
+
         plan.append(item)
 
     return plan

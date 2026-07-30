@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { ShieldCheck, ShieldOff } from 'lucide-react';
-import { clearTossCredentials, getMe, updateTossCredentials, type UserProfile } from '../api';
+import { Bell, BellOff, ShieldCheck, ShieldOff } from 'lucide-react';
+import {
+  clearTossCredentials,
+  getMe,
+  getRebalanceSettings,
+  updateRebalanceSettings,
+  updateTossCredentials,
+  type RebalanceSettings,
+  type UserProfile,
+} from '../api';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -23,6 +31,12 @@ const SettingsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const [rebalanceSettings, setRebalanceSettings] = useState<RebalanceSettings | null>(null);
+  const [slackWebhookInput, setSlackWebhookInput] = useState('');
+  const [slackSaving, setSlackSaving] = useState(false);
+  const [slackError, setSlackError] = useState<string | null>(null);
+  const [slackMessage, setSlackMessage] = useState<string | null>(null);
+
   const fetchProfile = () => {
     getMe()
       .then(setProfile)
@@ -31,7 +45,44 @@ const SettingsPage: React.FC = () => {
 
   useEffect(() => {
     fetchProfile();
+    getRebalanceSettings().then(setRebalanceSettings).catch(() => {});
   }, []);
+
+  const handleSaveSlack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSlackError(null);
+    setSlackMessage(null);
+    if (!slackWebhookInput.trim()) {
+      setSlackError('Slack 웹훅 URL을 입력해주세요.');
+      return;
+    }
+    setSlackSaving(true);
+    try {
+      const updated = await updateRebalanceSettings({ slackWebhookUrl: slackWebhookInput.trim() });
+      setRebalanceSettings(updated);
+      setSlackWebhookInput('');
+      setSlackMessage('저장했습니다.');
+    } catch (err) {
+      setSlackError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setSlackSaving(false);
+    }
+  };
+
+  const handleDisconnectSlack = async () => {
+    setSlackError(null);
+    setSlackMessage(null);
+    setSlackSaving(true);
+    try {
+      const updated = await updateRebalanceSettings({ slackWebhookUrl: '' });
+      setRebalanceSettings(updated);
+      setSlackMessage('Slack 연동을 해제했습니다.');
+    } catch (err) {
+      setSlackError(extractErrorMessage(err, '연동 해제에 실패했습니다.'));
+    } finally {
+      setSlackSaving(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,6 +182,54 @@ const SettingsPage: React.FC = () => {
         </form>
         {error && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{error}</p>}
         {message && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{message}</p>}
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Slack 알림 연동</h3>
+          {rebalanceSettings && (
+            rebalanceSettings.hasSlackWebhook ? (
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400">
+                <Bell size={12} /> 연동됨
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                <BellOff size={12} /> 연동 안 됨
+              </span>
+            )
+          )}
+        </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          리밸런싱과 자동매수 실행 결과를 Slack으로 받아보세요. 연동해두지 않으면 두 기능의 알림이 제한됩니다.
+        </p>
+        <form onSubmit={handleSaveSlack} className="flex gap-2">
+          <input
+            value={slackWebhookInput}
+            onChange={e => setSlackWebhookInput(e.target.value)}
+            type="password"
+            placeholder={rebalanceSettings?.hasSlackWebhook ? '변경하려면 새 웹훅 URL 입력' : 'https://hooks.slack.com/services/...'}
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            disabled={slackSaving}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50 whitespace-nowrap"
+          >
+            {slackSaving ? '저장 중...' : '저장'}
+          </button>
+          {rebalanceSettings?.hasSlackWebhook && (
+            <button
+              type="button"
+              onClick={handleDisconnectSlack}
+              disabled={slackSaving}
+              className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
+            >
+              연동 해제
+            </button>
+          )}
+        </form>
+        {slackError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{slackError}</p>}
+        {slackMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{slackMessage}</p>}
       </div>
     </div>
   );

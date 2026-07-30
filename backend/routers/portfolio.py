@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 from typing import List
 from database import get_db
@@ -89,11 +89,31 @@ async def read_dividends(symbol: str, db: Session = Depends(get_db)):
 async def read_earnings(symbol: str, db: Session = Depends(get_db)):
     return await market_data_service.get_earnings(db, symbol)
 
-# 주요 지수(S&P500, 나스닥종합) 일봉 차트 - 실제 선물/분봉 데이터는 현재 FMP 플랜에서 제공되지 않아
-# 기초 지수의 일봉 데이터로 대체 제공 (하루 단위로 DB에 캐싱해서 매 요청마다 FMP를 호출하지 않음)
-@router.get("/index-history/{index}")
-async def read_index_history(index: str = Path(..., pattern="^(SP500|NASDAQ)$"), db: Session = Depends(get_db)):
-    return await market_data_service.get_index_history(db, index)
+# 대시보드 "시장 지수" 위젯에서 나스닥/S&P500 대용으로 쓸 ETF 심볼 - 실제 지수/선물이 아니라
+# 사용자가 보유한 해당 종목의 등락률(dailyChangeRate)을 그대로 보여주기 위한 설정값
+@router.get("/market-proxy", response_model=schemas.MarketProxyResponse)
+def read_market_proxy(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return schemas.MarketProxyResponse(
+        nasdaqSymbol=current_user.nasdaq_proxy_symbol or "QQQM",
+        sp500Symbol=current_user.sp500_proxy_symbol or "SPYM",
+    )
+
+@router.put("/market-proxy", response_model=schemas.MarketProxyResponse)
+def update_market_proxy(
+    payload: schemas.MarketProxyUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    if payload.nasdaqSymbol is not None:
+        current_user.nasdaq_proxy_symbol = payload.nasdaqSymbol.strip().upper()
+    if payload.sp500Symbol is not None:
+        current_user.sp500_proxy_symbol = payload.sp500Symbol.strip().upper()
+    db.commit()
+    db.refresh(current_user)
+    return schemas.MarketProxyResponse(
+        nasdaqSymbol=current_user.nasdaq_proxy_symbol or "QQQM",
+        sp500Symbol=current_user.sp500_proxy_symbol or "SPYM",
+    )
 
 # AI(Gemini) 포트폴리오 분석 - 참고용 코멘터리이며 투자 자문이 아님. 사용자가 버튼을 눌렀을 때만 새로 생성됨
 @router.get("/ai-analysis", response_model=schemas.PortfolioAiAnalysisResponse)
@@ -125,5 +145,32 @@ def delete_group(group_id: int, db: Session = Depends(get_db), current_user: mod
 @router.put("/assets/{asset_id}/group", response_model=schemas.AssetSummaryResponse)
 async def assign_asset_group(asset_id: int, payload: schemas.AssetGroupAssign, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     return await db_portfolio_service.assign_asset_group(db, user_id=current_user.id, asset_id=asset_id, group_id=payload.groupId)
+
+# My Stocks의 현금(KRW/USD)은 실제 Asset row가 아니라 User 테이블에 그룹 배정을 별도 저장
+@router.get("/cash-group", response_model=schemas.CashGroupResponse)
+def read_cash_group(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return schemas.CashGroupResponse(krwGroupId=current_user.cash_krw_group_id, usdGroupId=current_user.cash_usd_group_id)
+
+@router.put("/cash-group/{currency}", response_model=schemas.CashGroupResponse)
+def update_cash_group(
+    payload: schemas.AssetGroupAssign,
+    currency: str = Path(..., pattern="^(KRW|USD)$"),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    if payload.groupId is not None:
+        group = db.query(models.HoldingGroup).filter(
+            models.HoldingGroup.id == payload.groupId, models.HoldingGroup.user_id == current_user.id
+        ).first()
+        if not group:
+            raise HTTPException(status_code=404, detail="그룹을 찾을 수 없습니다.")
+
+    if currency == "KRW":
+        current_user.cash_krw_group_id = payload.groupId
+    else:
+        current_user.cash_usd_group_id = payload.groupId
+    db.commit()
+    db.refresh(current_user)
+    return schemas.CashGroupResponse(krwGroupId=current_user.cash_krw_group_id, usdGroupId=current_user.cash_usd_group_id)
 
 
