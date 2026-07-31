@@ -48,12 +48,23 @@ const App = () => {
   const keycloakInitStarted = useRef(false);
 
   useEffect(() => {
+    console.log('[DEBUG] effect 실행됨, keycloakInitStarted =', keycloakInitStarted.current);
     if (keycloakInitStarted.current) return;
     keycloakInitStarted.current = true;
 
-    keycloak
-      .init({ onLoad: 'login-required', pkceMethod: 'S256', checkLoginIframe: false })
+    console.log('[DEBUG] keycloak.init 호출 시작', location.href);
+    let initPromise;
+    try {
+      initPromise = keycloak.init({ onLoad: 'login-required', pkceMethod: 'S256', checkLoginIframe: false });
+      console.log('[DEBUG] keycloak.init() 호출은 성공, Promise 반환됨');
+    } catch (syncErr) {
+      console.log('[DEBUG] keycloak.init() 동기적으로 예외 발생', syncErr);
+      setAuthReady(true);
+      return;
+    }
+    initPromise
       .then(auth => {
+        console.log('[DEBUG] keycloak.init 성공, auth =', auth);
         setAuthenticated(auth);
         if (!auth) return;
         keycloak.onTokenExpired = () => {
@@ -61,7 +72,10 @@ const App = () => {
         };
         return getMe().then(setProfile);
       })
-      .catch(() => setAuthenticated(false))
+      .catch(e => {
+        console.log('[DEBUG] keycloak.init 실패', e);
+        setAuthenticated(false);
+      })
       .finally(() => setAuthReady(true));
   }, []);
 
