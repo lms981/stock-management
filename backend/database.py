@@ -56,6 +56,8 @@ def run_startup_migrations():
             "sp500_proxy_symbol": "VARCHAR DEFAULT 'SPYM'",
             "cash_krw_group_id": "INTEGER",
             "cash_usd_group_id": "INTEGER",
+            "keycloak_sub": "VARCHAR",
+            "created_at": "TIMESTAMP",
         },
         "assets": {
             "group_id": "INTEGER",

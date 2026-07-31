@@ -1,19 +1,14 @@
 import axios from 'axios';
+import { getAccessToken } from './keycloak';
 
 // 배포 환경에서는 빌드 시점에 VITE_API_BASE_URL로 백엔드 주소를 주입 (docker-compose.yml 참고)
 // dev 환경에서는 접속한 호스트(localhost 또는 휴대폰이 접속한 LAN IP)를 그대로 백엔드 주소에 사용해서
 // 휴대폰으로 접속했을 때도 "localhost"가 폰 자신을 가리키는 문제 없이 개발 머신의 백엔드를 찾아가게 한다.
 const API_BASE = import.meta.env.VITE_API_BASE_URL || `http://${window.location.hostname}:8000/api/v1`;
 
-const TOKEN_STORAGE_KEY = 'access_token';
-
-export const getToken = () => localStorage.getItem(TOKEN_STORAGE_KEY);
-export const setToken = (token: string) => localStorage.setItem(TOKEN_STORAGE_KEY, token);
-export const clearToken = () => localStorage.removeItem(TOKEN_STORAGE_KEY);
-
-// 모든 요청에 로그인 토큰을 자동으로 붙이고, 401이면 토큰을 지워서 로그인 화면으로 돌아가게 한다
+// 모든 요청에 Keycloak 액세스 토큰을 자동으로 붙이고, 401이면 App.tsx가 재로그인을 유도하도록 이벤트를 발행한다
 axios.interceptors.request.use(config => {
-  const token = getToken();
+  const token = getAccessToken();
   if (token) {
     config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${token}`;
@@ -25,28 +20,18 @@ axios.interceptors.response.use(
   res => res,
   err => {
     if (axios.isAxiosError(err) && err.response?.status === 401) {
-      clearToken();
       window.dispatchEvent(new Event('auth:unauthorized'));
     }
     return Promise.reject(err);
   }
 );
 
-export interface LoginInput {
-  username: string;
-  password: string;
-}
-
-export interface TokenResult {
-  access_token: string;
-  token_type: string;
-}
-
 export interface UserProfile {
   id: number;
   username: string;
   email: string;
   hasTossCredentials: boolean;
+  isAdmin: boolean;
 }
 
 export interface TossCredentialsInput {
@@ -54,10 +39,18 @@ export interface TossCredentialsInput {
   toss_api_key: string;
 }
 
-export const login = (payload: LoginInput) =>
-  axios.post<TokenResult>(`${API_BASE}/auth/login`, payload).then(res => res.data);
-
 export const getMe = () => axios.get<UserProfile>(`${API_BASE}/auth/me`).then(res => res.data);
+
+// 관리자 페이지 - 가입한 사용자 목록 (관리자만 조회 가능)
+export interface AdminUser {
+  id: number;
+  username: string;
+  email: string;
+  createdAt: string | null;
+  hasTossCredentials: boolean;
+}
+
+export const getAdminUsers = () => axios.get<AdminUser[]>(`${API_BASE}/admin/users`).then(res => res.data);
 
 export const updateTossCredentials = (payload: TossCredentialsInput) =>
   axios.put<UserProfile>(`${API_BASE}/auth/toss-credentials`, payload).then(res => res.data);

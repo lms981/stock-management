@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Menu } from 'lucide-react';
 import Sidebar from './components/Sidebar';
@@ -8,12 +8,13 @@ import DividendManager from './components/DividendManager';
 import TradePage from './components/TradePage';
 import Analytics from './components/Analytics';
 import Dashboard from './components/Dashboard';
-import Login from './components/Login';
 import SettingsPage from './components/SettingsPage';
 import RebalanceManager from './components/RebalanceManager';
 import AutoBuyManager from './components/AutoBuyManager';
+import AdminPage from './components/AdminPage';
 import { useTheme } from './theme';
-import { clearToken, getMe, getToken } from './api';
+import { getMe, type UserProfile } from './api';
+import keycloak, { getAccountUrl, logout } from './keycloak';
 
 const VIEWS: Record<string, { title: string; subtitle: string }> = {
   Dashboard: { title: 'Dashboard', subtitle: '전체 자산 현황과 포트폴리오 구성을 한눈에 확인하세요.' },
@@ -25,6 +26,7 @@ const VIEWS: Record<string, { title: string; subtitle: string }> = {
   Rebalance: { title: 'Rebalance', subtitle: '종목별 목표 비중을 설정하고 자동 리밸런싱/Slack 알림을 관리하세요.' },
   'Auto Buy': { title: 'Auto Buy', subtitle: '종목별로 정해진 주기에 자동 매수하는 플랜을 관리하세요.' },
   Settings: { title: 'Settings', subtitle: '계정 및 토스 API 연동을 관리하세요.' },
+  Admin: { title: 'Admin', subtitle: '가입한 사용자 목록을 확인하세요.' },
 };
 
 const PageHeader = ({ title, subtitle }: { title: string; subtitle: string }) => (
@@ -38,33 +40,37 @@ const PageHeader = ({ title, subtitle }: { title: string; subtitle: string }) =>
 const App = () => {
   const [activeView, setActiveView] = useState('Dashboard');
   const { theme, toggleTheme } = useTheme();
-  const [authChecked, setAuthChecked] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const keycloakInitStarted = useRef(false);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setAuthChecked(true);
-      return;
-    }
-    getMe()
-      .then(() => setIsAuthenticated(true))
-      .catch(() => clearToken())
-      .finally(() => setAuthChecked(true));
+    if (keycloakInitStarted.current) return;
+    keycloakInitStarted.current = true;
+
+    keycloak
+      .init({ onLoad: 'login-required', pkceMethod: 'S256', checkLoginIframe: false })
+      .then(auth => {
+        setAuthenticated(auth);
+        if (!auth) return;
+        keycloak.onTokenExpired = () => {
+          keycloak.updateToken(30).catch(() => keycloak.login());
+        };
+        return getMe().then(setProfile);
+      })
+      .catch(() => setAuthenticated(false))
+      .finally(() => setAuthReady(true));
   }, []);
 
+  // 백엔드가 401을 돌려주면(토큰 만료/무효) Keycloak 로그인으로 다시 보낸다
   useEffect(() => {
-    const handleUnauthorized = () => setIsAuthenticated(false);
+    const handleUnauthorized = () => keycloak.login();
     window.addEventListener('auth:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
-
-  const handleLogout = () => {
-    clearToken();
-    setIsAuthenticated(false);
-  };
 
   const meta = VIEWS[activeView];
 
@@ -82,14 +88,12 @@ const App = () => {
     Rebalance: <RebalanceManager />,
     'Auto Buy': <AutoBuyManager />,
     Settings: <SettingsPage />,
+    ...(profile?.isAdmin ? { Admin: <AdminPage /> } : {}),
   };
 
-  if (!authChecked) {
+  if (!authReady || !authenticated) {
+    // login-required 모드라 인증 안 됐으면 Keycloak 로그인 페이지로 리다이렉트되는 동안 보여줄 빈 화면
     return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950" />;
-  }
-
-  if (!isAuthenticated) {
-    return <Login onLoginSuccess={() => setIsAuthenticated(true)} />;
   }
 
   return (
@@ -99,11 +103,14 @@ const App = () => {
         setActiveView={setActiveView}
         theme={theme}
         toggleTheme={toggleTheme}
-        onLogout={handleLogout}
+        onLogout={logout}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed(c => !c)}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
+        isAdmin={profile?.isAdmin ?? false}
+        username={profile?.username ?? ''}
+        onManageAccount={() => window.open(getAccountUrl(), '_blank')}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">

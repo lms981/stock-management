@@ -68,8 +68,10 @@ class User(Base):
     total_krw_deposit = Column(Float, default=0.0)   # 원화 총 입금액
     total_krw_withdraw = Column(Float, default=0.0)  # 원화 총 출금액
 
-    # 인증 (현재는 mock 로그인 - 추후 Keycloak 연동 시 password_hash는 미사용으로 전환 예정)
+    # 인증 - Keycloak(OIDC) 연동. password_hash는 mock 로그인 시절의 잔재로 더 이상 사용하지 않음.
     password_hash = Column(String, nullable=True)
+    keycloak_sub = Column(String, unique=True, index=True, nullable=True)  # Keycloak 토큰의 sub(UUID) 클레임
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     # 사용자별 토스 API 키 (Fernet으로 암호화되어 저장됨, security.py의 encrypt_value/decrypt_value 사용)
     toss_client_id_encrypted = Column(String, nullable=True)

@@ -1,0 +1,132 @@
+/* Portfolio Engine - visual reskin only. No template/markup changes, no auth-flow changes. */
+
+body#keycloak-bg {
+  background-color: #030712 !important;
+  background-image: none !important;
+}
+
+/* Header (logo/brand area) and main (title/form/footer) are separate DOM containers
+   in Keycloak's structure - style them so they visually fuse into a single card,
+   matching the old app login's single-card layout */
+.pf-v5-c-login__header {
+  width: 24rem !important;
+  margin: 0 auto !important;
+  padding: 2rem 2rem 0 2rem !important;
+  background-color: #111827 !important;
+  border: 1px solid #1f2937 !important;
+  border-bottom: none !important;
+  border-radius: 1rem 1rem 0 0 !important;
+}
+
+.pf-v5-c-login__main {
+  width: 24rem !important;
+  margin: 0 auto !important;
+  background-color: #111827 !important;
+  border: 1px solid #1f2937 !important;
+  border-top: none !important;
+  border-radius: 0 0 1rem 1rem !important;
+  box-shadow: none !important;
+}
+
+.pf-v5-c-login__main-header,
+.pf-v5-c-login__main-body,
+.pf-v5-c-login__main-footer {
+  color: #f3f4f6;
+}
+
+/* Header row: logo badge + "Portfolio Engine" title, side by side (old app login layout) */
+#kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  width: auto;
+  height: auto;
+  margin: 0;
+  font-size: 0;
+  line-height: 1;
+  color: transparent !important;
+  background: none !important;
+  text-align: left;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+#kc-header-wrapper::before {
+  content: "P";
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 0.75rem;
+  background-image: linear-gradient(135deg, #3b82f6, #4f46e5);
+  color: #ffffff;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+#kc-header-wrapper::after {
+  content: "Portfolio Engine";
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f3f4f6;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+/* Keycloak's own wrapper around the title has large default top/bottom padding
+   that pushed the subtitle far from the header row - collapse it down */
+.pf-v5-c-login__main-header {
+  padding-top: 0.5rem !important;
+  padding-bottom: 0.5rem !important;
+}
+
+/* No subtitle under the header row (old app login didn't have one either) */
+.pf-v5-c-title.pf-m-3xl {
+  display: none !important;
+}
+
+label,
+.pf-v5-c-form__label-text {
+  color: #9ca3af !important;
+  font-size: 0.75rem !important;
+}
+
+#username,
+#password,
+.pf-v5-c-form-control {
+  background-color: #1f2937 !important;
+  border: 1px solid #374151 !important;
+  border-radius: 0.5rem !important;
+  color: #f3f4f6 !important;
+}
+
+#username:focus,
+#password:focus,
+.pf-v5-c-form-control:focus-within {
+  border-color: #3b82f6 !important;
+  box-shadow: 0 0 0 1px #3b82f6 !important;
+}
+
+#kc-login,
+.pf-v5-c-button.pf-m-primary {
+  background-color: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+#kc-login:hover,
+.pf-v5-c-button.pf-m-primary:hover {
+  background-color: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+}
+
+#kc-info,
+#kc-info-wrapper,
+.pf-v5-c-login__main-footer-band-item span {
+  color: #9ca3af !important;
+}

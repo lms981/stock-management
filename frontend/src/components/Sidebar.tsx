@@ -9,8 +9,10 @@ import {
   RefreshCw,
   Repeat,
   Settings,
+  ShieldCheck,
   ChevronRight,
   User,
+  UserCog,
   Sun,
   Moon,
   LogOut,
@@ -30,9 +32,12 @@ interface SidebarProps {
   onToggleCollapsed: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  isAdmin: boolean;
+  username: string;
+  onManageAccount: () => void;
 }
 
-const menuItems = [
+const BASE_MENU_ITEMS = [
   { icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
   { icon: <Briefcase size={20} />, label: 'My Stocks' },
   { icon: <ArrowLeftRight size={20} />, label: 'Exchange' },
@@ -54,7 +59,14 @@ const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapsed,
   mobileOpen,
   onCloseMobile,
+  isAdmin,
+  username,
+  onManageAccount,
 }) => {
+  const menuItems = isAdmin
+    ? [...BASE_MENU_ITEMS, { icon: <ShieldCheck size={20} />, label: 'Admin' }]
+    : BASE_MENU_ITEMS;
+
   const handleSelect = (label: string) => {
     setActiveView(label);
     onCloseMobile();
@@ -136,8 +148,17 @@ const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className={`flex-1 min-w-0 ${collapsed ? 'md:hidden' : ''}`}>
               <p className="text-xs text-gray-400 dark:text-gray-500">User</p>
-              <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">Minseong</p>
+              <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{username || 'User'}</p>
             </div>
+            {!collapsed && (
+              <button
+                onClick={onManageAccount}
+                title="계정 관리 (비밀번호 변경 등)"
+                className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors shrink-0"
+              >
+                <UserCog size={16} />
+              </button>
+            )}
             <button
               onClick={onLogout}
               title="로그아웃"

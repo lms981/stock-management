@@ -9,10 +9,7 @@ FMP_API_KEY=
 # 이 키를 분실/변경하면 이미 암호화 저장된 토스 키를 복호화할 수 없게 되니 안전하게 백업하세요.
 ENCRYPTION_KEY=
 
-# JWT 서명용 비밀키 (나중에 Keycloak 연동 시 이 로컬 발급 방식 대신 Keycloak의 공개키로 검증하도록 교체 예정)
-#   python -c "import secrets; print(secrets.token_urlsafe(48))"
-JWT_SECRET_KEY=
-
-# Mock 로그인 계정 (Keycloak 연동 전까지 사용)
-MOCK_LOGIN_USERNAME=
-MOCK_LOGIN_PASSWORD=
+# Keycloak (로그인 및 관리자 권한 검증 - JWKS로 액세스 토큰 서명을 확인함)
+KEYCLOAK_URL=http://172.30.1.30:8180
+KEYCLOAK_REALM=portfolio-engine
+KEYCLOAK_CLIENT_ID=portfolio-engine-frontend

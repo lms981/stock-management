@@ -206,19 +206,19 @@ class ConditionalOrderCreate(BaseModel):
             raise ValueError("MARKET 주문에는 orderPrice를 지정할 수 없습니다.")
         return self
 
-# 로그인 요청/응답 타입 (Mock 인증 - 추후 Keycloak으로 교체 예정)
-class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1)
-    password: str = Field(..., min_length=1)
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-
 class UserProfileResponse(BaseModel):
     id: int
     username: str
     email: str
+    hasTossCredentials: bool
+    isAdmin: bool = False
+
+# 관리자 페이지 - 가입한 사용자 목록 (조회 전용)
+class AdminUserResponse(BaseModel):
+    id: int
+    username: str
+    email: str
+    createdAt: Optional[datetime] = None
     hasTossCredentials: bool
 
 # 사용자별 토스 API 키 등록 요청 타입 (서버에 암호화되어 저장됨)

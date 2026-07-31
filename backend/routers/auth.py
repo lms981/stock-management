@@ -1,5 +1,5 @@
 # backend/routers/auth.py
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -15,17 +15,12 @@ def _to_profile(user: models.User) -> schemas.UserProfileResponse:
         username=user.username,
         email=user.email,
         hasTossCredentials=bool(user.toss_client_id_encrypted and user.toss_api_key_encrypted),
+        isAdmin=getattr(user, "is_admin", False),
     )
 
 
-@router.post("/login", response_model=schemas.TokenResponse)
-def login(payload: schemas.LoginRequest, db: Session = Depends(get_db)):
-    user = auth_service.authenticate(db, payload.username, payload.password)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="아이디 또는 비밀번호가 올바르지 않습니다.")
-    return schemas.TokenResponse(access_token=security.create_access_token(user.id))
-
-
+# 로그인 자체는 Keycloak이 전담한다 (프론트가 Keycloak 로그인 페이지로 리다이렉트).
+# 이 엔드포인트는 발급받은 액세스 토큰으로 내 프로필(관리자 여부 포함)을 조회하는 용도.
 @router.get("/me", response_model=schemas.UserProfileResponse)
 def read_me(current_user: models.User = Depends(auth_service.get_current_user)):
     return _to_profile(current_user)
