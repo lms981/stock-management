@@ -21,6 +21,7 @@ import {
   type UserBalance,
   type CashGroupSettings,
 } from '../api';
+import { getPollingIntervalMs } from '../pollingInterval';
 import StockDetailModal from './StockDetailModal';
 
 const ASSET_TYPE_STYLES: Record<string, string> = {
@@ -220,14 +221,23 @@ const AssetManager: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    fetchAssets();
-    fetchGroups();
+  const fetchCashInfo = () => {
     getExchangeBalance().then(setCashBalance).catch(() => {});
     getUsdKrwRate().then(r => setUsdKrwRate(r.rate)).catch(() => {});
     getCashGroup().then(setCashGroup).catch(() => {});
-    // 백엔드가 1분마다 토스와 자동 동기화하므로, 화면도 같은 주기로 조용히 새로고침
-    const interval = setInterval(() => fetchAssets(true), 60_000);
+  };
+
+  useEffect(() => {
+    fetchAssets();
+    fetchGroups();
+    fetchCashInfo();
+    // Settings에서 설정한 주기로 조용히 새로고침 (0이면 자동 새로고침 끄기)
+    const ms = getPollingIntervalMs();
+    if (ms <= 0) return;
+    const interval = setInterval(() => {
+      fetchAssets(true);
+      fetchCashInfo();
+    }, ms);
     return () => clearInterval(interval);
   }, []);
 
@@ -493,7 +503,7 @@ const AssetManager: React.FC = () => {
         )}
 
         {!loading && filteredAssets.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
               <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
                 <tr>
@@ -678,6 +688,148 @@ const AssetManager: React.FC = () => {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && filteredAssets.length > 0 && (
+          <div className="md:hidden space-y-3">
+            {groupedSections.map(section => {
+              const summary = groupSummary(section.assets);
+              const collapsed = collapsedGroups.has(groupKey(section.groupId));
+              return (
+                <div key={section.groupId ?? 'ungrouped'} className="space-y-2">
+                  <div
+                    onClick={() => toggleGroupCollapsed(section.groupId)}
+                    className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-800/60 rounded-lg px-3 py-2 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {collapsed ? (
+                        <ChevronRight size={14} className="text-gray-400 dark:text-gray-500 shrink-0" />
+                      ) : (
+                        <ChevronDown size={14} className="text-gray-400 dark:text-gray-500 shrink-0" />
+                      )}
+                      <span className="font-semibold text-gray-900 dark:text-gray-100 truncate">{section.name}</span>
+                      <span className="text-xs text-gray-400 dark:text-gray-500 shrink-0">{section.assets.length}종목 · {summary.shareOfTotal.toFixed(1)}%</span>
+                    </div>
+                    <span className={`text-xs font-semibold shrink-0 ${summary.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                      {summary.profitRate >= 0 ? '+' : ''}{summary.profitRate.toFixed(2)}%
+                    </span>
+                  </div>
+
+                  {!collapsed && section.assets.map(asset => (
+                    <div
+                      key={asset.id}
+                      onClick={() => asset.source !== 'CASH' && setSelectedAsset(asset)}
+                      className={`rounded-xl border border-gray-100 dark:border-gray-800 p-3 ${asset.source === 'CASH' ? '' : 'active:bg-gray-50 dark:active:bg-gray-800/40'}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <StockLogo src={asset.logoUrl} alt={asset.name} />
+                          <div className="min-w-0">
+                            <div className="font-medium text-gray-900 dark:text-gray-100 truncate">
+                              {asset.name}
+                              <span className="text-gray-400 dark:text-gray-500 ml-1">({asset.symbol})</span>
+                            </div>
+                            <div className="flex items-center gap-1 mt-0.5">
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${SOURCE_STYLES[asset.source] ?? 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+                                {asset.source}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${ASSET_TYPE_STYLES[asset.assetType] ?? ASSET_TYPE_STYLES.UNKNOWN}`}>
+                                {asset.assetType}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-medium text-gray-900 dark:text-gray-100">
+                            {asset.source === 'CASH' ? '-' : asset.lastPrice.toLocaleString()}
+                          </div>
+                          <div
+                            className={`text-xs font-medium ${
+                              asset.dailyChangeRate == null
+                                ? 'text-gray-400 dark:text-gray-500'
+                                : asset.dailyChangeRate >= 0
+                                  ? 'text-red-500 dark:text-red-400'
+                                  : 'text-blue-500 dark:text-blue-400'
+                            }`}
+                          >
+                            {asset.dailyChangeRate == null ? '-' : `${asset.dailyChangeRate >= 0 ? '+' : ''}${asset.dailyChangeRate.toFixed(2)}%`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 mt-3 text-xs">
+                        <div>
+                          <div className="text-gray-400 dark:text-gray-500">수량</div>
+                          <div className="text-gray-700 dark:text-gray-300">{asset.quantity.toLocaleString()}</div>
+                        </div>
+                        <div>
+                          <div className="text-gray-400 dark:text-gray-500">평가손익</div>
+                          <div className={`font-medium ${asset.totalProfitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                            {asset.totalProfitLoss.toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-gray-400 dark:text-gray-500">수익률</div>
+                          <div className={`font-medium ${asset.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                            {asset.profitRate.toFixed(2)}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-50 dark:border-gray-800/60" onClick={e => e.stopPropagation()}>
+                        <select
+                          value={asset.groupId ?? ''}
+                          onChange={e => {
+                            const groupId = e.target.value ? Number(e.target.value) : null;
+                            if (asset.source === 'CASH') {
+                              handleAssignCashGroup(asset.currency as 'KRW' | 'USD', groupId);
+                            } else {
+                              handleAssignGroup(asset.id, groupId);
+                            }
+                          }}
+                          className="text-xs bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded px-1 py-0.5 text-gray-500 dark:text-gray-400"
+                        >
+                          <option value="">미분류</option>
+                          {groups.map(g => (
+                            <option key={g.id} value={g.id}>{g.name}</option>
+                          ))}
+                        </select>
+                        {asset.source !== 'CASH' && (
+                          <button
+                            onClick={() => openClassificationEdit(asset)}
+                            className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                            title="분류 수정"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        )}
+                      </div>
+
+                      {asset.source !== 'TOSS' && asset.source !== 'CASH' && (
+                        <div className="flex gap-1 mt-2" onClick={e => e.stopPropagation()}>
+                          <input
+                            type="number"
+                            step="any"
+                            max={asset.manualQuantity}
+                            placeholder={`수량 (최대 ${asset.manualQuantity.toLocaleString()})`}
+                            value={reduceQty[asset.symbol] ?? ''}
+                            onChange={e => setReduceQty(prev => ({ ...prev, [asset.symbol]: e.target.value }))}
+                            className="flex-1 min-w-0 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-1.5 text-xs"
+                          />
+                          <button
+                            onClick={() => handleReduce(asset.symbol)}
+                            className="px-2.5 py-1 bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 rounded-lg text-xs shrink-0 hover:bg-red-100 dark:hover:bg-red-900 transition"
+                          >
+                            차감
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Bell, BellOff, ShieldCheck, ShieldOff } from 'lucide-react';
+import { Bell, BellOff, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react';
 import {
   clearTossCredentials,
   getMe,
@@ -10,6 +10,7 @@ import {
   type RebalanceSettings,
   type UserProfile,
 } from '../api';
+import { getPollingIntervalMs, setPollingIntervalMs, POLLING_OPTIONS } from '../pollingInterval';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -36,6 +37,8 @@ const SettingsPage: React.FC = () => {
   const [slackSaving, setSlackSaving] = useState(false);
   const [slackError, setSlackError] = useState<string | null>(null);
   const [slackMessage, setSlackMessage] = useState<string | null>(null);
+
+  const [pollingMs, setPollingMs] = useState(getPollingIntervalMs());
 
   const fetchProfile = () => {
     getMe()
@@ -82,6 +85,11 @@ const SettingsPage: React.FC = () => {
     } finally {
       setSlackSaving(false);
     }
+  };
+
+  const handlePollingChange = (ms: number) => {
+    setPollingMs(ms);
+    setPollingIntervalMs(ms);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -230,6 +238,27 @@ const SettingsPage: React.FC = () => {
         </form>
         {slackError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{slackError}</p>}
         {slackMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{slackMessage}</p>}
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1 flex items-center gap-2">
+          <RefreshCw size={16} className="text-blue-600 dark:text-blue-400" /> 자동 새로고침 주기
+        </h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          Dashboard와 My Stocks 화면이 이 주기로 자동 새로고침됩니다. 이 기기의 브라우저에만 저장되는 설정입니다.
+        </p>
+        <div className="flex items-center gap-2">
+          {POLLING_OPTIONS.map(opt => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => handlePollingChange(opt.value)}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${pollingMs === opt.value ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

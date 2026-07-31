@@ -11,6 +11,7 @@ import {
   type QuoteResponse,
 } from '../api';
 import SymbolAutocompleteInput from './SymbolAutocompleteInput';
+import { getPollingIntervalMs } from '../pollingInterval';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -45,12 +46,29 @@ const IndexPanel: React.FC<{
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    setUnavailable(false);
-    getQuote(symbol)
-      .then(setQuote)
-      .catch(() => setUnavailable(true))
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    const fetchQuote = (silent = false) => {
+      if (!silent) setLoading(true);
+      if (!silent) setUnavailable(false);
+      getQuote(symbol)
+        .then(q => {
+          if (!cancelled) setQuote(q);
+        })
+        .catch(() => {
+          if (!cancelled && !silent) setUnavailable(true);
+        })
+        .finally(() => {
+          if (!cancelled && !silent) setLoading(false);
+        });
+    };
+
+    fetchQuote();
+    const ms = getPollingIntervalMs();
+    const interval = ms > 0 ? setInterval(() => fetchQuote(true), ms) : null;
+    return () => {
+      cancelled = true;
+      if (interval) clearInterval(interval);
+    };
   }, [symbol]);
 
   const handleSave = async () => {

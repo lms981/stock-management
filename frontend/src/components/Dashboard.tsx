@@ -16,6 +16,7 @@ import PortfolioChart from './PortfolioChart';
 import MiniDonutChart from './MiniDonutChart';
 import MarketIndices from './MarketIndices';
 import AiPortfolioAnalysis from './AiPortfolioAnalysis';
+import { getPollingIntervalMs } from '../pollingInterval';
 
 const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.trunc(Math.abs(value)).toLocaleString()}`;
 const formatUSD = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -77,8 +78,10 @@ const Dashboard: React.FC = () => {
 
   useEffect(() => {
     fetchAll();
-    // 백엔드가 1분마다 토스와 자동 동기화하므로, 화면도 같은 주기로 조용히 새로고침 (새로고침 버튼을 매번 누르지 않아도 되도록)
-    const interval = setInterval(() => fetchAll(true), 60_000);
+    // Settings에서 설정한 주기로 조용히 새로고침 (0이면 자동 새로고침 끄기)
+    const ms = getPollingIntervalMs();
+    if (ms <= 0) return;
+    const interval = setInterval(() => fetchAll(true), ms);
     return () => clearInterval(interval);
   }, []);
 
