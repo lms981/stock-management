@@ -52,7 +52,7 @@ const App = () => {
     keycloakInitStarted.current = true;
 
     keycloak
-      .init({ onLoad: 'login-required', pkceMethod: 'plain', checkLoginIframe: false })
+      .init({ onLoad: 'login-required', pkceMethod: false, checkLoginIframe: false })
       .then(auth => {
         setAuthenticated(auth);
         if (!auth) return;
