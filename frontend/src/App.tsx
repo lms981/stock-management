@@ -14,7 +14,7 @@ import AutoBuyManager from './components/AutoBuyManager';
 import AdminPage from './components/AdminPage';
 import { useTheme } from './theme';
 import { getMe, type UserProfile } from './api';
-import keycloak, { getAccountUrl, logout } from './keycloak';
+import keycloak, { logout } from './keycloak';
 
 const VIEWS: Record<string, { title: string; subtitle: string }> = {
   Dashboard: { title: 'Dashboard', subtitle: '전체 자산 현황과 포트폴리오 구성을 한눈에 확인하세요.' },
@@ -110,7 +110,10 @@ const App = () => {
         onCloseMobile={() => setMobileNavOpen(false)}
         isAdmin={profile?.isAdmin ?? false}
         username={profile?.username ?? ''}
-        onManageAccount={() => window.open(getAccountUrl(), '_blank')}
+        onManageAccount={() => {
+          setActiveView('Settings');
+          setMobileNavOpen(false);
+        }}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">

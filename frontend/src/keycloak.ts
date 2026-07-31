@@ -29,5 +29,6 @@ export const getAccessToken = (): string | null => keycloak.token ?? null;
 
 export const logout = () => keycloak.logout({ redirectUri: window.location.origin });
 
-// 비밀번호 변경/프로필 수정은 새로 만들지 않고 Keycloak 자체 계정 콘솔로 연결한다.
-export const getAccountUrl = (): string => keycloak.createAccountUrl();
+// 비밀번호 변경은 Keycloak의 UPDATE_PASSWORD required action으로 리다이렉트해서 처리한다.
+// (우리 테마가 적용된 화면이라 계속 앱 안에 있는 것처럼 보이고, 끝나면 바로 앱으로 돌아온다.)
+export const changePassword = () => keycloak.login({ action: 'UPDATE_PASSWORD' });

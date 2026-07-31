@@ -11,6 +11,7 @@ import {
   type UserProfile,
 } from '../api';
 import { getPollingIntervalMs, setPollingIntervalMs, POLLING_OPTIONS } from '../pollingInterval';
+import { changePassword } from '../keycloak';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -134,11 +135,18 @@ const SettingsPage: React.FC = () => {
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">계정</h3>
         {profile && (
-          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-1">
+          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-1 mb-4">
             <p>아이디 <span className="text-gray-900 dark:text-gray-100 font-medium">{profile.username}</span></p>
             <p>이메일 <span className="text-gray-900 dark:text-gray-100 font-medium">{profile.email}</span></p>
           </div>
         )}
+        <button
+          type="button"
+          onClick={() => changePassword()}
+          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition"
+        >
+          비밀번호 변경
+        </button>
       </div>
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
