@@ -51,11 +51,9 @@ const App = () => {
     if (keycloakInitStarted.current) return;
     keycloakInitStarted.current = true;
 
-    console.log('[DEBUG2] init 시작', location.href);
     keycloak
       .init({ onLoad: 'login-required', pkceMethod: false, checkLoginIframe: false })
       .then(auth => {
-        console.log('[DEBUG2] init 성공, auth=', auth, location.href);
         setAuthenticated(auth);
         if (!auth) return;
         keycloak.onTokenExpired = () => {
@@ -63,10 +61,7 @@ const App = () => {
         };
         return getMe().then(setProfile);
       })
-      .catch(e => {
-        console.log('[DEBUG2] init 실패', e);
-        setAuthenticated(false);
-      })
+      .catch(() => setAuthenticated(false))
       .finally(() => setAuthReady(true));
   }, []);
 

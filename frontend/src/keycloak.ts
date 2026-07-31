@@ -1,5 +1,19 @@
 import Keycloak from 'keycloak-js';
 
+// crypto.randomUUID()는 secure context(HTTPS 또는 localhost)에서만 동작하는데,
+// keycloak-js가 로그인 URL의 state/nonce를 만들 때 이걸 무조건 호출한다.
+// 이 앱은 LAN에서 HTTP로 서비스되므로, crypto.getRandomValues()(secure context 여부와 무관하게 항상 동작)로
+// 직접 UUID v4를 만들어 폴리필한다.
+if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function') {
+  crypto.randomUUID = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` as ReturnType<Crypto['randomUUID']>;
+  };
+}
+
 // 로그인/토큰 발급/새로고침은 전부 Keycloak(keycloak-js)이 전담한다.
 // 별도 라우팅 라이브러리 없이도 동작한다 - keycloak-js가 리다이렉트로 돌아온 현재 페이지 URL의
 // code/state 쿼리스트링을 파싱해서 토큰을 교환하고, history.replaceState로 URL을 정리해준다.
