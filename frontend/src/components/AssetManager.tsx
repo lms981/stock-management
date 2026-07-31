@@ -456,14 +456,14 @@ const AssetManager: React.FC = () => {
       )}
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <div className="flex justify-between items-center mb-1 gap-3">
+        <div className="flex flex-wrap justify-between items-center mb-1 gap-3">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 shrink-0">보유 자산</h3>
-          <div className="flex gap-2 items-center">
+          <div className="flex gap-2 items-center flex-wrap">
             <input
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="종목명/심볼 검색"
-              className="w-40 sm:w-56 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg px-3 py-1 text-sm"
+              className="w-full sm:w-56 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg px-3 py-1 text-sm"
             />
             <button
               onClick={handleSync}

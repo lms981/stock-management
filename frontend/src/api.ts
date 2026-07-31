@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 // 배포 환경에서는 빌드 시점에 VITE_API_BASE_URL로 백엔드 주소를 주입 (docker-compose.yml 참고)
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+// dev 환경에서는 접속한 호스트(localhost 또는 휴대폰이 접속한 LAN IP)를 그대로 백엔드 주소에 사용해서
+// 휴대폰으로 접속했을 때도 "localhost"가 폰 자신을 가리키는 문제 없이 개발 머신의 백엔드를 찾아가게 한다.
+const API_BASE = import.meta.env.VITE_API_BASE_URL || `http://${window.location.hostname}:8000/api/v1`;
 
 const TOKEN_STORAGE_KEY = 'access_token';
 

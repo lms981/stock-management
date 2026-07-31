@@ -309,8 +309,8 @@ const RebalanceManager: React.FC = () => {
           <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>
         ) : (
           <div className="space-y-2">
-            <div>
-              <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-sm text-gray-600 dark:text-gray-300">
                 <thead className="text-xs text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                   <tr>
                     <th className="px-2 py-2">종목코드</th>

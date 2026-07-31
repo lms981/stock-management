@@ -52,9 +52,9 @@ const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    setError(null);
+  const fetchAll = (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError(null);
     Promise.all([getAssets(), getExchangeBalance(), getUsdKrwRate(), getExchangeHistory()])
       .then(([a, b, r, h]) => {
         setAssets(a);
@@ -62,13 +62,24 @@ const Dashboard: React.FC = () => {
         setRate(r);
         setHistory(h);
       })
-      .catch(() => setError('자산 데이터를 불러오지 못했습니다.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!silent) setError('자산 데이터를 불러오지 못했습니다.');
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
 
     // 토스 계좌가 연동되어 있지 않으면 실패할 수 있으므로 별도로 조용히 처리 (대시보드 전체를 막지 않음)
     getDailyProfitLoss()
       .then(setDailyProfitLoss)
       .catch(() => setDailyProfitLoss(null));
+  };
+
+  useEffect(() => {
+    fetchAll();
+    // 백엔드가 1분마다 토스와 자동 동기화하므로, 화면도 같은 주기로 조용히 새로고침 (새로고침 버튼을 매번 누르지 않아도 되도록)
+    const interval = setInterval(() => fetchAll(true), 60_000);
+    return () => clearInterval(interval);
   }, []);
 
   const summary = useMemo(() => {

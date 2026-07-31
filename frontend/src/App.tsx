@@ -93,7 +93,7 @@ const App = () => {
   }
 
   return (
-    <div className="flex bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 min-h-screen">
+    <div className="flex bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 min-h-screen overflow-x-hidden">
       <Sidebar
         activeView={activeView}
         setActiveView={setActiveView}
@@ -118,7 +118,7 @@ const App = () => {
           <span className="font-semibold text-gray-900 dark:text-gray-100">{meta.title}</span>
         </div>
 
-        <main className="flex-1 min-w-0 p-4 md:p-8 overflow-y-auto">
+        <main className="flex-1 min-w-0 p-4 md:p-8 overflow-y-auto overflow-x-hidden">
           <PageHeader title={meta.title} subtitle={meta.subtitle} />
           {content[activeView]}
         </main>
