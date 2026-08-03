@@ -122,6 +122,24 @@ async def db_sync_toss_portfolio(db: Session, user_id: int, manager: Optional[To
             )
             db.add(new_asset)
 
+    # 위 루프는 raw_items(현재 토스 보유 종목)만 순회해서, 전량 매도돼 토스 목록에서 사라진 종목은
+    # 갱신도 삭제도 안 되고 옛날 수량 그대로 DB에 남아있는 문제가 있었다. TOSS/MIXED 소스인 기존 자산 중
+    # 이번 응답에 없는 것들을 여기서 별도로 정리한다 (MANUAL 전용 자산은 애초에 토스 조회 대상이 아니므로 그대로 둔다).
+    raw_symbols = {t_item.get("symbol") for t_item in raw_items}
+    for symbol, db_asset in asset_map.items():
+        if symbol in raw_symbols or db_asset.source not in ("TOSS", "MIXED"):
+            continue
+        m_qty = db_asset.manual_quantity or 0.0
+        m_price = db_asset.manual_purchase_price or 0.0
+        if m_qty > 0:
+            # 수동 등록분은 남아있으니 그것만 남기고 순수 수동 자산으로 되돌림
+            db_asset.quantity = m_qty
+            db_asset.average_purchase_price = m_price
+            db_asset.source = "MANUAL"
+            db_asset.daily_change_rate = None
+        else:
+            db.delete(db_asset)
+
     db.query(models.User).filter(models.User.id == user_id).update({"last_toss_sync_at": datetime.datetime.utcnow()})
     db.commit()
 
