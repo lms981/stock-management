@@ -342,6 +342,22 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
     }
   };
 
+  // 매도 화면으로 전환하고, 시장가로 매도 가능 수량 전체를 채워서 "전량 매도" 한 번에 처리
+  const handleSellAll = async () => {
+    setSide('SELL');
+    setOrderType('MARKET');
+    setOrderMode('quantity');
+    setOrderError(null);
+    try {
+      const res = await getSellableQuantity(symbol);
+      const qty = Number(res.sellableQuantity);
+      setSellableQuantity(qty);
+      setQuantity(qty > 0 ? String(qty) : '');
+    } catch {
+      // 실패해도 side=SELL 전환에 따른 기존 useEffect가 다시 조회를 시도함
+    }
+  };
+
   const handleOrderbookPriceClick = (priceStr: string) => {
     if (mode === 'NORMAL') {
       if (orderType === 'LIMIT') setPrice(priceStr);
@@ -467,6 +483,14 @@ const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, h
                     className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${side === 'SELL' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
                   >
                     매도
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSellAll}
+                    className="px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900 transition"
+                    title="시장가로 매도 가능 수량 전체를 채워요"
+                  >
+                    전량 매도
                   </button>
                   <span className="mx-2 text-gray-200 dark:text-gray-700">|</span>
                 </>
