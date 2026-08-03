@@ -17,34 +17,38 @@ TRIGGER_LABELS = {"SCHEDULED": "예약 실행", "MANUAL": "수동 실행"}
 
 
 def _format_message(mode: str, trigger: str, status: str, items: List[Dict[str, Any]]) -> str:
-    lines = [
+    header = [
         f"*리밸런싱 결과* ({TRIGGER_LABELS.get(trigger, trigger)} · {'자동 실행' if mode == 'AUTO' else '알림만'})",
         f"상태: {STATUS_LABELS.get(status, status)}",
     ]
     actionable = [i for i in items if i.get("action") in ("BUY", "SELL")]
     if not actionable:
-        lines.append("목표 비중과 오차 임계치 이내라 조정할 종목이 없습니다.")
-    else:
-        for item in actionable:
-            action_label = "매수" if item["action"] == "BUY" else "매도"
-            qty = item.get("estimatedQuantity")
-            if qty is None:
-                qty_label = ""
-            elif item.get("currency") == "USD":
-                qty_label = f"{qty:,.4f}".rstrip("0").rstrip(".") + "주 · "
-            else:
-                qty_label = f"{int(qty):,}주 · "
-            line = (
-                f"- {item.get('name') or item['symbol']}({item['symbol']}): "
-                f"{item['currentWeightPct']:.1f}% → 목표 {item['targetWeightPct']:.1f}% "
-                f"({action_label} {qty_label}{item['tradeValueKrw']:,.0f}원)"
-            )
-            if item.get("error"):
-                line += f" ⚠️ 실패: {item['error']}"
-            if item.get("note"):
-                line += f" ({item['note']})"
-            lines.append(line)
-    return "\n".join(lines)
+        header.append("목표 비중과 오차 임계치 이내라 조정할 종목이 없습니다.")
+        return "\n".join(header)
+
+    item_lines = []
+    for item in actionable:
+        action_label = "매수" if item["action"] == "BUY" else "매도"
+        qty = item.get("estimatedQuantity")
+        if qty is None:
+            qty_label = ""
+        elif item.get("currency") == "USD":
+            qty_label = f"{qty:,.4f}".rstrip("0").rstrip(".") + "주 · "
+        else:
+            qty_label = f"{int(qty):,}주 · "
+        line = (
+            f"- {item.get('name') or item['symbol']}({item['symbol']}): "
+            f"{item['currentWeightPct']:.1f}% → 목표 {item['targetWeightPct']:.1f}% "
+            f"({action_label} {qty_label}{item['tradeValueKrw']:,.0f}원)"
+        )
+        if item.get("error"):
+            line += f" ⚠️ 실패: {item['error']}"
+        if item.get("note"):
+            line += f" ({item['note']})"
+        item_lines.append(line)
+
+    # 종목 사이에 빈 줄을 넣어서 슬랙에서 뭉쳐 보이지 않게 함
+    return "\n".join(header) + "\n\n" + "\n\n".join(item_lines)
 
 
 async def _post_to_webhook(webhook_url: str, text: str, context: str) -> None:
