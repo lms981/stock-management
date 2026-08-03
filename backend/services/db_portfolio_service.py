@@ -209,6 +209,33 @@ async def create_manual_asset(db: Session, asset_data: schemas.ManualAssetCreate
         return _to_summary(db_asset, rate, classification)
 
 
+# 순수 수동(MANUAL) 자산의 현재가/평단가를 직접 덮어쓴다 - 토스 API로 가격이 안 들어오는 자산이라
+# 사용자가 직접 최신화할 수 있게 하기 위함. MIXED(토스+수동 혼합)는 평단가가 가중평균이라 직접 덮어쓰면
+# 의미가 어긋나므로 대상에서 제외한다.
+async def update_manual_asset(db: Session, user_id: int, symbol: str, payload: schemas.ManualAssetUpdate) -> schemas.AssetSummaryResponse:
+    asset = db.query(models.Asset).filter(
+        models.Asset.user_id == user_id,
+        models.Asset.symbol == symbol
+    ).first()
+
+    if not asset:
+        raise HTTPException(status_code=404, detail="자산을 찾을 수 없습니다.")
+    if asset.source != "MANUAL":
+        raise HTTPException(status_code=400, detail="토스 연동분이 섞인 자산은 현재가/평단가를 직접 수정할 수 없습니다.")
+
+    if payload.lastPrice is not None:
+        asset.last_price = payload.lastPrice
+    if payload.averagePurchasePrice is not None:
+        asset.average_purchase_price = payload.averagePurchasePrice
+        asset.manual_purchase_price = payload.averagePurchasePrice
+
+    db.commit()
+    db.refresh(asset)
+    rate, _ = await fx_service.get_usd_krw_rate()
+    classification = await classification_service.get_or_fetch_classification(db, asset.symbol)
+    return _to_summary(asset, rate, classification, _group_name(db, asset.group_id))
+
+
 # 3. 수동 자산 차감 - 오직 manual_quantity만 차감
 async def reduce_manual_asset(db: Session, user_id: int, symbol: str, reduce_qty: float) -> schemas.ManualAssetDeleteResponse:
     asset = db.query(models.Asset).filter(

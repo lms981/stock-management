@@ -38,6 +38,11 @@ class ManualAssetCreate(BaseModel):
     lastPrice: Optional[float] = 0.0
     currency: Optional[str] = "KRW"
 
+# 순수 수동(MANUAL) 자산의 현재가/평단가를 직접 덮어쓰기 위한 입력 - 토스 연동분이 섞인 MIXED 자산은 대상 아님
+class ManualAssetUpdate(BaseModel):
+    lastPrice: Optional[float] = Field(None, ge=0)
+    averagePurchasePrice: Optional[float] = Field(None, ge=0)
+
 # 통합된 자산 정보 및 수익률 응답 스키마
 class AssetSummaryResponse(BaseModel):
     id: int

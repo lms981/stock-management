@@ -127,6 +127,15 @@ export const getAssets = () =>
 export const addManualAsset = (payload: ManualAssetInput) =>
   axios.post<AssetSummary>(`${API_BASE}/portfolio/manual`, payload).then(res => res.data);
 
+// 순수 수동(MANUAL) 자산의 현재가/평단가 직접 수정 - 토스 연동분이 섞인 자산은 대상 아님
+export interface ManualAssetUpdateInput {
+  lastPrice?: number;
+  averagePurchasePrice?: number;
+}
+
+export const updateManualAsset = (symbol: string, payload: ManualAssetUpdateInput) =>
+  axios.put<AssetSummary>(`${API_BASE}/portfolio/manual/${encodeURIComponent(symbol)}`, payload).then(res => res.data);
+
 export const reduceManualAsset = (symbol: string, quantity: number) =>
   axios
     .delete<ManualAssetDeleteResult>(`${API_BASE}/portfolio/manual/${encodeURIComponent(symbol)}`, {

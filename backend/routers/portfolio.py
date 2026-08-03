@@ -43,6 +43,11 @@ async def add_manual_asset(asset_data: schemas.ManualAssetCreate, db: Session = 
 async def read_assets(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     return await db_portfolio_service.get_user_assets(db, user_id=current_user.id)
 
+# 순수 수동 자산의 현재가/평단가 직접 수정 (토스에서 가격이 안 들어오는 자산이라 사용자가 직접 최신화)
+@router.put("/manual/{symbol}", response_model=schemas.AssetSummaryResponse)
+async def edit_manual_asset(symbol: str, payload: schemas.ManualAssetUpdate, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return await db_portfolio_service.update_manual_asset(db, user_id=current_user.id, symbol=symbol, payload=payload)
+
 @router.delete("/manual/{symbol}", response_model=schemas.ManualAssetDeleteResponse)
 async def remove_manual_asset(symbol: str, quantity: float = Query(..., gt=0), db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     """

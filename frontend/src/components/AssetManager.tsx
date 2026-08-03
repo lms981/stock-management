@@ -5,6 +5,7 @@ import {
   addManualAsset,
   getAssets,
   reduceManualAsset,
+  updateManualAsset,
   syncTossPortfolio,
   updateClassification,
   getHoldingGroups,
@@ -145,6 +146,9 @@ const AssetManager: React.FC = () => {
   const [selectedAsset, setSelectedAsset] = useState<AssetSummary | null>(null);
   const [classificationForm, setClassificationForm] = useState({ assetType: 'UNKNOWN', sector: '', benchmarkIndex: '', strategyTags: '' });
   const [savingClassification, setSavingClassification] = useState(false);
+  const [priceForm, setPriceForm] = useState({ lastPrice: '', averagePurchasePrice: '' });
+  const [savingPrice, setSavingPrice] = useState(false);
+  const [priceError, setPriceError] = useState<string | null>(null);
 
   const [groups, setGroups] = useState<HoldingGroup[]>([]);
   const [newGroupName, setNewGroupName] = useState('');
@@ -433,6 +437,34 @@ const AssetManager: React.FC = () => {
       benchmarkIndex: asset.benchmarkIndex ?? '',
       strategyTags: asset.strategyTags.join(', '),
     });
+    setPriceForm({ lastPrice: String(asset.lastPrice), averagePurchasePrice: String(asset.averagePurchasePrice) });
+    setPriceError(null);
+  };
+
+  const handleSavePrice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAsset) return;
+    setPriceError(null);
+    const lastPrice = Number(priceForm.lastPrice);
+    const averagePurchasePrice = Number(priceForm.averagePurchasePrice);
+    if (!priceForm.lastPrice || lastPrice < 0) {
+      setPriceError('현재가를 입력해주세요.');
+      return;
+    }
+    if (!priceForm.averagePurchasePrice || averagePurchasePrice < 0) {
+      setPriceError('평단가를 입력해주세요.');
+      return;
+    }
+    setSavingPrice(true);
+    try {
+      await updateManualAsset(editingAsset.symbol, { lastPrice, averagePurchasePrice });
+      await fetchAssets();
+      setEditingAsset(null);
+    } catch (err) {
+      setPriceError(extractErrorMessage(err, '현재가/평단가 저장에 실패했습니다.'));
+    } finally {
+      setSavingPrice(false);
+    }
   };
 
   const handleSaveClassification = async (e: React.FormEvent) => {
@@ -1056,6 +1088,43 @@ const AssetManager: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            {editingAsset.source === 'MANUAL' && (
+              <form onSubmit={handleSavePrice} className="space-y-3 mt-5 pt-5 border-t border-gray-100 dark:border-gray-800">
+                <div>
+                  <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-1">현재가 / 평단가 수정</h5>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                    수동 등록 자산은 토스에서 시세가 안 들어와서 직접 최신화해야 해요.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">현재가</label>
+                    <input
+                      value={priceForm.lastPrice}
+                      onChange={e => setPriceForm({ ...priceForm, lastPrice: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">평단가</label>
+                    <input
+                      value={priceForm.averagePurchasePrice}
+                      onChange={e => setPriceForm({ ...priceForm, averagePurchasePrice: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                {priceError && <p className="text-xs text-red-600 dark:text-red-400">{priceError}</p>}
+                <button
+                  type="submit"
+                  disabled={savingPrice}
+                  className="w-full px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:opacity-90 transition disabled:opacity-50"
+                >
+                  {savingPrice ? '저장 중...' : '현재가/평단가 저장'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
