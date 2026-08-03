@@ -205,6 +205,8 @@ export interface ExchangeRateInfo {
   quote: Currency;
   rate: number;
   fetchedAt: string;
+  isManualOverride: boolean;
+  liveRate: number | null;
 }
 
 export const getExchangeBalance = () =>
@@ -227,6 +229,12 @@ export const executeExchange = (payload: ExchangeRequestInput) =>
 
 export const getUsdKrwRate = () =>
   axios.get<ExchangeRateInfo>(`${API_BASE}/exchange/rate`).then(res => res.data);
+
+export const setManualExchangeRate = (rate: number) =>
+  axios.put<ExchangeRateInfo>(`${API_BASE}/exchange/rate/override`, { rate }).then(res => res.data);
+
+export const clearManualExchangeRate = () =>
+  axios.delete<ExchangeRateInfo>(`${API_BASE}/exchange/rate/override`).then(res => res.data);
 
 export interface Candle {
   timestamp: string;
@@ -731,6 +739,24 @@ export interface PortfolioSnapshotEntry {
 
 export const getPortfolioSnapshots = (days = 90) =>
   axios.get<PortfolioSnapshotEntry[]>(`${API_BASE}/portfolio/snapshots`, { params: { days } }).then(res => res.data);
+
+// 매일 아침 자산 요약 Slack 알림 설정
+export interface DailySummarySettings {
+  enabled: boolean;
+  time: string | null; // "HH:MM" (KST)
+  hasSlackWebhook: boolean;
+}
+
+export interface DailySummarySettingsInput {
+  enabled?: boolean;
+  time?: string;
+}
+
+export const getDailySummarySettings = () =>
+  axios.get<DailySummarySettings>(`${API_BASE}/portfolio/daily-summary-settings`).then(res => res.data);
+
+export const updateDailySummarySettings = (payload: DailySummarySettingsInput) =>
+  axios.put<DailySummarySettings>(`${API_BASE}/portfolio/daily-summary-settings`, payload).then(res => res.data);
 
 export const deleteAutoBuyRun = (id: number) =>
   axios.delete(`${API_BASE}/autobuy/runs/${id}`);

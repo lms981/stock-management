@@ -59,6 +59,11 @@ def run_startup_migrations():
             "keycloak_sub": "VARCHAR",
             "created_at": "TIMESTAMP",
             "last_toss_sync_at": "TIMESTAMP",
+            "daily_summary_enabled": "BOOLEAN DEFAULT FALSE",
+            "daily_summary_time": "VARCHAR",
+            "daily_summary_last_sent_date": "VARCHAR",
+            "manual_usd_krw_rate": "FLOAT",
+            "manual_usd_krw_rate_date": "VARCHAR",
         },
         "assets": {
             "group_id": "INTEGER",

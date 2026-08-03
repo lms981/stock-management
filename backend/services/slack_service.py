@@ -1,6 +1,6 @@
 # services/slack_service.py
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -93,3 +93,18 @@ def _format_autobuy_message(symbol: str, name: str, status: str, items: List[Dic
 async def send_autobuy_notification(webhook_url: str, symbol: str, name: str, status: str, items: List[Dict[str, Any]]) -> None:
     text = _format_autobuy_message(symbol, name, status, items)
     await _post_to_webhook(webhook_url, text, "자동매수")
+
+
+def _format_daily_summary_message(total_krw: float, change_krw: Optional[float], change_pct: Optional[float]) -> str:
+    lines = [f"*오늘의 자산 요약*", f"총자산: {total_krw:,.0f}원"]
+    if change_krw is not None and change_pct is not None:
+        sign = "+" if change_krw >= 0 else ""
+        lines.append(f"어제 대비: {sign}{change_krw:,.0f}원 ({sign}{change_pct:.2f}%)")
+    else:
+        lines.append("어제 대비: 비교할 이전 기록이 없어요.")
+    return "\n".join(lines)
+
+
+async def send_daily_summary_notification(webhook_url: str, total_krw: float, change_krw: Optional[float], change_pct: Optional[float]) -> None:
+    text = _format_daily_summary_message(total_krw, change_krw, change_pct)
+    await _post_to_webhook(webhook_url, text, "일일 요약")

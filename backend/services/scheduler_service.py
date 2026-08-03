@@ -6,7 +6,7 @@ import logging
 from typing import Optional
 from database import SessionLocal
 import models
-from services import auth_service, db_portfolio_service, rebalance_service, autobuy_service, snapshot_service
+from services import auth_service, db_portfolio_service, rebalance_service, autobuy_service, snapshot_service, daily_summary_service
 
 logger = logging.getLogger(__name__)
 
@@ -14,12 +14,14 @@ SYNC_INTERVAL_SECONDS = 60
 REBALANCE_CHECK_INTERVAL_SECONDS = 60
 AUTOBUY_CHECK_INTERVAL_SECONDS = 60
 SNAPSHOT_CHECK_INTERVAL_SECONDS = 3600  # 하루 1건만 저장하면 되므로 1시간마다 확인
+DAILY_SUMMARY_CHECK_INTERVAL_SECONDS = 60
 KST_OFFSET = datetime.timedelta(hours=9)
 
 _task: Optional[asyncio.Task] = None
 _rebalance_task: Optional[asyncio.Task] = None
 _autobuy_task: Optional[asyncio.Task] = None
 _snapshot_task: Optional[asyncio.Task] = None
+_daily_summary_task: Optional[asyncio.Task] = None
 
 
 async def _sync_loop():
@@ -167,8 +169,32 @@ async def _snapshot_loop():
         await asyncio.sleep(SNAPSHOT_CHECK_INTERVAL_SECONDS)
 
 
+# 매 분마다 깨어나서, 켜져 있는 유저 중 설정한 시각(KST)이 지났고 오늘 아직 안 보냈으면 자산 요약을 Slack으로 보낸다.
+async def _daily_summary_loop():
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                users = (
+                    db.query(models.User)
+                    .filter(models.User.daily_summary_enabled == True, models.User.daily_summary_time.isnot(None))  # noqa: E712
+                    .all()
+                )
+                for user in users:
+                    try:
+                        await daily_summary_service.send_summary_if_due(db, user)
+                    except Exception as e:
+                        logger.error(f"[DailySummary] user={user.id} 요약 발송 중 예외 발생: {e}")
+            finally:
+                db.close()
+        except Exception as e:
+            logger.error(f"[DailySummary] 요약 루프 중 예외 발생: {e}")
+
+        await asyncio.sleep(DAILY_SUMMARY_CHECK_INTERVAL_SECONDS)
+
+
 def start():
-    global _task, _rebalance_task, _autobuy_task, _snapshot_task
+    global _task, _rebalance_task, _autobuy_task, _snapshot_task, _daily_summary_task
     if _task is None:
         _task = asyncio.create_task(_sync_loop())
     if _rebalance_task is None:
@@ -177,10 +203,12 @@ def start():
         _autobuy_task = asyncio.create_task(_autobuy_loop())
     if _snapshot_task is None:
         _snapshot_task = asyncio.create_task(_snapshot_loop())
+    if _daily_summary_task is None:
+        _daily_summary_task = asyncio.create_task(_daily_summary_loop())
 
 
 def stop():
-    global _task, _rebalance_task, _autobuy_task, _snapshot_task
+    global _task, _rebalance_task, _autobuy_task, _snapshot_task, _daily_summary_task
     if _task is not None:
         _task.cancel()
         _task = None
@@ -193,3 +221,6 @@ def stop():
     if _snapshot_task is not None:
         _snapshot_task.cancel()
         _snapshot_task = None
+    if _daily_summary_task is not None:
+        _daily_summary_task.cancel()
+        _daily_summary_task = None

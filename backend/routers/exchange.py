@@ -1,5 +1,5 @@
 # backend/routers/exchange.py
-from datetime import datetime
+from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
@@ -8,6 +8,12 @@ from services import exchange_service, fx_service, auth_service
 import schemas, models
 
 router = APIRouter(prefix="/api/v1/exchange", tags=["Exchange"])
+
+KST_OFFSET = timedelta(hours=9)
+
+
+def _today_kst_str() -> str:
+    return (datetime.utcnow() + KST_OFFSET).date().isoformat()
 
 @router.post("/execute", response_model=schemas.ExchangeExecuteResponse)
 def execute_exchange(exchange_data: schemas.ExchangeRequest, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
@@ -38,12 +44,54 @@ async def sync_cash(db: Session = Depends(get_db), current_user: models.User = D
         raise HTTPException(status_code=400, detail="토스 계좌에서 현금 정보를 가져오지 못했습니다.")
     return user
 
+# 대시보드/환전 화면에 쓰이는 환율. 오늘 날짜로 수동 설정을 해뒀으면 그 값을 우선 적용하고,
+# 아니면(날짜가 지났으면 자동으로) 실시간 API 값을 그대로 쓴다.
 @router.get("/rate", response_model=schemas.ExchangeRateResponse)
-async def read_usd_krw_rate():
-    rate, fetched_at = await fx_service.get_usd_krw_rate()
+async def read_usd_krw_rate(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    live_rate, fetched_at = await fx_service.get_usd_krw_rate()
+
+    is_override = current_user.manual_usd_krw_rate is not None and current_user.manual_usd_krw_rate_date == _today_kst_str()
+    effective_rate = current_user.manual_usd_krw_rate if is_override else live_rate
+
     return schemas.ExchangeRateResponse(
         base="USD",
         quote="KRW",
-        rate=rate,
+        rate=effective_rate,
         fetchedAt=datetime.fromtimestamp(fetched_at),
+        isManualOverride=is_override,
+        liveRate=live_rate,
+    )
+
+@router.put("/rate/override", response_model=schemas.ExchangeRateResponse)
+async def set_manual_rate(
+    payload: schemas.ExchangeRateOverrideUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    current_user.manual_usd_krw_rate = payload.rate
+    current_user.manual_usd_krw_rate_date = _today_kst_str()
+    db.commit()
+    live_rate, fetched_at = await fx_service.get_usd_krw_rate()
+    return schemas.ExchangeRateResponse(
+        base="USD",
+        quote="KRW",
+        rate=payload.rate,
+        fetchedAt=datetime.fromtimestamp(fetched_at),
+        isManualOverride=True,
+        liveRate=live_rate,
+    )
+
+@router.delete("/rate/override", response_model=schemas.ExchangeRateResponse)
+async def clear_manual_rate(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    current_user.manual_usd_krw_rate = None
+    current_user.manual_usd_krw_rate_date = None
+    db.commit()
+    live_rate, fetched_at = await fx_service.get_usd_krw_rate()
+    return schemas.ExchangeRateResponse(
+        base="USD",
+        quote="KRW",
+        rate=live_rate,
+        fetchedAt=datetime.fromtimestamp(fetched_at),
+        isManualOverride=False,
+        liveRate=live_rate,
     )

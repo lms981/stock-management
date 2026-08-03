@@ -182,4 +182,31 @@ def read_snapshots(
 ):
     return snapshot_service.get_history(db, user_id=current_user.id, days=days)
 
+# 매일 아침 자산 요약 Slack 알림 설정
+@router.get("/daily-summary-settings", response_model=schemas.DailySummarySettingsResponse)
+def read_daily_summary_settings(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    return schemas.DailySummarySettingsResponse(
+        enabled=current_user.daily_summary_enabled or False,
+        time=current_user.daily_summary_time,
+        hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
+    )
+
+@router.put("/daily-summary-settings", response_model=schemas.DailySummarySettingsResponse)
+def update_daily_summary_settings(
+    payload: schemas.DailySummarySettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    if payload.enabled is not None:
+        current_user.daily_summary_enabled = payload.enabled
+    if payload.time is not None:
+        current_user.daily_summary_time = payload.time
+    db.commit()
+    db.refresh(current_user)
+    return schemas.DailySummarySettingsResponse(
+        enabled=current_user.daily_summary_enabled or False,
+        time=current_user.daily_summary_time,
+        hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
+    )
+
 

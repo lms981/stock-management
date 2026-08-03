@@ -3,10 +3,13 @@ import axios from 'axios';
 import { Bell, BellOff, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react';
 import {
   clearTossCredentials,
+  getDailySummarySettings,
   getMe,
   getRebalanceSettings,
+  updateDailySummarySettings,
   updateRebalanceSettings,
   updateTossCredentials,
+  type DailySummarySettings,
   type RebalanceSettings,
   type UserProfile,
 } from '../api';
@@ -41,6 +44,11 @@ const SettingsPage: React.FC = () => {
 
   const [pollingMs, setPollingMs] = useState(getPollingIntervalMs());
 
+  const [dailySummary, setDailySummary] = useState<DailySummarySettings | null>(null);
+  const [dailySummaryTime, setDailySummaryTime] = useState('08:00');
+  const [dailySummarySaving, setDailySummarySaving] = useState(false);
+  const [dailySummaryError, setDailySummaryError] = useState<string | null>(null);
+
   const fetchProfile = () => {
     getMe()
       .then(setProfile)
@@ -50,7 +58,43 @@ const SettingsPage: React.FC = () => {
   useEffect(() => {
     fetchProfile();
     getRebalanceSettings().then(setRebalanceSettings).catch(() => {});
+    getDailySummarySettings()
+      .then(s => {
+        setDailySummary(s);
+        if (s.time) setDailySummaryTime(s.time);
+      })
+      .catch(() => {});
   }, []);
+
+  const handleToggleDailySummary = async () => {
+    if (!dailySummary) return;
+    setDailySummaryError(null);
+    setDailySummarySaving(true);
+    try {
+      const updated = await updateDailySummarySettings({
+        enabled: !dailySummary.enabled,
+        time: dailySummaryTime,
+      });
+      setDailySummary(updated);
+    } catch (err) {
+      setDailySummaryError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setDailySummarySaving(false);
+    }
+  };
+
+  const handleSaveDailySummaryTime = async () => {
+    setDailySummaryError(null);
+    setDailySummarySaving(true);
+    try {
+      const updated = await updateDailySummarySettings({ time: dailySummaryTime });
+      setDailySummary(updated);
+    } catch (err) {
+      setDailySummaryError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setDailySummarySaving(false);
+    }
+  };
 
   const handleSaveSlack = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -246,6 +290,50 @@ const SettingsPage: React.FC = () => {
         </form>
         {slackError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{slackError}</p>}
         {slackMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{slackMessage}</p>}
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">매일 아침 자산 요약</h3>
+          {dailySummary && (
+            <button
+              type="button"
+              onClick={handleToggleDailySummary}
+              disabled={dailySummarySaving || !dailySummary.hasSlackWebhook}
+              className={`px-2 py-1 rounded-md text-xs font-medium transition disabled:opacity-50 ${
+                dailySummary.enabled
+                  ? 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'
+                  : 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+              }`}
+            >
+              {dailySummary.enabled ? '켜짐' : '꺼짐'}
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          매일 정해진 시각에 총자산과 어제 대비 증감을 Slack으로 알려드려요. 위 Slack 연동이 먼저 되어 있어야 해요.
+        </p>
+        {dailySummary && !dailySummary.hasSlackWebhook && (
+          <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">Slack 웹훅을 먼저 연동해주세요.</p>
+        )}
+        <div className="flex items-center gap-2">
+          <input
+            type="time"
+            value={dailySummaryTime}
+            onChange={e => setDailySummaryTime(e.target.value)}
+            disabled={!dailySummary?.hasSlackWebhook}
+            className={`${inputClass} w-auto disabled:opacity-50`}
+          />
+          <button
+            type="button"
+            onClick={handleSaveDailySummaryTime}
+            disabled={dailySummarySaving || !dailySummary?.hasSlackWebhook}
+            className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
+          >
+            시각 저장
+          </button>
+        </div>
+        {dailySummaryError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{dailySummaryError}</p>}
       </div>
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">

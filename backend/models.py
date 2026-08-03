@@ -98,6 +98,15 @@ class User(Base):
     # 마지막으로 토스 동기화(자동/수동 공통)가 성공한 시각 - Admin 페이지에서 유저별 상태 확인용
     last_toss_sync_at = Column(DateTime, nullable=True)
 
+    # 매일 아침 자산 요약 Slack 알림
+    daily_summary_enabled = Column(Boolean, default=False)
+    daily_summary_time = Column(String, nullable=True)          # "HH:MM" (KST)
+    daily_summary_last_sent_date = Column(String, nullable=True)  # "YYYY-MM-DD" 중복 발송 방지용
+
+    # 대시보드에 표시되는 USD/KRW 환율을 오늘 하루만 수동으로 덮어쓰기 (다음날 API 값을 받으면 자동으로 원복됨)
+    manual_usd_krw_rate = Column(Float, nullable=True)
+    manual_usd_krw_rate_date = Column(String, nullable=True)    # "YYYY-MM-DD" - 오늘 날짜일 때만 유효
+
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 class SymbolClassification(Base):

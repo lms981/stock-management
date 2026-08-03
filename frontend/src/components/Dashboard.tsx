@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Wallet, TrendingUp, TrendingDown, PieChart, Banknote, ArrowLeftRight } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, PieChart, Banknote, ArrowLeftRight, Pencil } from 'lucide-react';
 import {
   getAssets,
   getExchangeBalance,
   getExchangeHistory,
   getUsdKrwRate,
+  setManualExchangeRate,
+  clearManualExchangeRate,
   getDailyProfitLoss,
   getPortfolioSnapshots,
   type AssetSummary,
@@ -20,6 +22,84 @@ import { getPollingIntervalMs } from '../pollingInterval';
 
 const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.trunc(Math.abs(value)).toLocaleString()}`;
 const formatUSD = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+const RateDisplay: React.FC<{
+  rate: ExchangeRateInfo;
+  onSave: (rate: number) => Promise<void>;
+  onClear: () => Promise<void>;
+}> = ({ rate, onSave, onClear }) => {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(String(rate.rate));
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    const num = Number(value);
+    if (!num || num <= 0) return;
+    setSaving(true);
+    try {
+      await onSave(num);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <div className="flex items-center gap-1">
+        <input
+          type="number"
+          step="any"
+          value={value}
+          onChange={e => setValue(e.target.value)}
+          className="w-24 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg px-2 py-1 text-xs"
+        />
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="px-2 py-1 bg-blue-600 text-white rounded-lg text-xs font-medium hover:bg-blue-700 transition disabled:opacity-50"
+        >
+          저장
+        </button>
+        <button
+          onClick={() => setEditing(false)}
+          className="px-2 py-1 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+        >
+          취소
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">
+      1 USD = ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준으로 환산
+      {rate.isManualOverride && (
+        <span
+          className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400"
+          title="오늘 하루만 적용돼요. 내일 실시간 환율을 받아오면 자동으로 원래대로 돌아가요."
+        >
+          수동 설정
+        </span>
+      )}
+      <button
+        onClick={() => {
+          setValue(String(rate.rate));
+          setEditing(true);
+        }}
+        className="text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 transition-colors"
+        title="환율 수동 설정"
+      >
+        <Pencil size={11} />
+      </button>
+      {rate.isManualOverride && (
+        <button onClick={() => onClear()} className="text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 transition-colors underline">
+          초기화
+        </button>
+      )}
+    </span>
+  );
+};
 
 const StatTile: React.FC<{
   label: string;
@@ -94,6 +174,16 @@ const Dashboard: React.FC = () => {
       .then(rows => setMonthAgoValueKrw(rows.length > 0 ? rows[0].totalValueKrw : null))
       .catch(() => setMonthAgoValueKrw(null));
   }, []);
+
+  const handleSaveRate = async (value: number) => {
+    const updated = await setManualExchangeRate(value);
+    setRate(updated);
+  };
+
+  const handleClearRate = async () => {
+    const updated = await clearManualExchangeRate();
+    setRate(updated);
+  };
 
   const summary = useMemo(() => {
     const stocksEvaluation = assets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0);
@@ -265,11 +355,7 @@ const Dashboard: React.FC = () => {
                 <PieChart size={18} className="text-blue-600 dark:text-blue-400" />
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">포트폴리오 구성</h3>
               </div>
-              {rate && (
-                <span className="text-xs text-gray-400 dark:text-gray-500">
-                  1 USD = ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준으로 환산
-                </span>
-              )}
+              {rate && <RateDisplay rate={rate} onSave={handleSaveRate} onClear={handleClearRate} />}
             </div>
             <PortfolioChart data={chartData} currency="KRW" />
           </div>

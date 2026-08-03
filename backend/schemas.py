@@ -154,8 +154,14 @@ class CashBalanceUpdate(BaseModel):
 class ExchangeRateResponse(BaseModel):
     base: str
     quote: str
-    rate: float
+    rate: float           # 실제 적용되는 환율 (수동 설정이 오늘 유효하면 그 값, 아니면 실시간 API 값)
     fetchedAt: datetime
+    isManualOverride: bool = False
+    liveRate: Optional[float] = None  # 참고용 실시간 API 값 (수동 설정 중이 아니면 rate와 동일)
+
+
+class ExchangeRateOverrideUpdate(BaseModel):
+    rate: float = Field(..., gt=0)
 
 # 토스 매수/매도 주문 생성 요청 타입
 # ⚠️ 실제 자산에 영향을 주는 민감한 API - toss_client.create_order 를 호출합니다.
@@ -389,3 +395,14 @@ class PortfolioSnapshotEntry(BaseModel):
     totalValueKrw: float
     assetsValueKrw: float
     cashValueKrw: float
+
+
+class DailySummarySettingsResponse(BaseModel):
+    enabled: bool
+    time: Optional[str] = None  # "HH:MM" (KST)
+    hasSlackWebhook: bool
+
+
+class DailySummarySettingsUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    time: Optional[str] = None
