@@ -30,6 +30,7 @@ async def read_targets(
             action=item["action"],
             tradeValueKrw=item["tradeValueKrw"],
             estimatedQuantity=item["estimatedQuantity"],
+            estimatedFeeKrw=item["estimatedFeeKrw"],
             note=item["note"],
         )
         for item in plan
@@ -63,6 +64,7 @@ async def update_targets(
             action=item["action"],
             tradeValueKrw=item["tradeValueKrw"],
             estimatedQuantity=item["estimatedQuantity"],
+            estimatedFeeKrw=item["estimatedFeeKrw"],
             note=item["note"],
         )
         for item in plan

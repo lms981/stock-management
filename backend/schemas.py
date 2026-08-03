@@ -300,6 +300,7 @@ class RebalanceTargetResponse(BaseModel):
     action: str  # NONE, BUY, SELL
     tradeValueKrw: float
     estimatedQuantity: Optional[float] = None
+    estimatedFeeKrw: Optional[float] = None  # 해외주식만 계산됨 (국내주식은 None)
     note: Optional[str] = None
 
 # 리밸런싱 실행/알림 설정

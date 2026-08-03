@@ -10,10 +10,12 @@ from sqlalchemy.orm import Session
 import models
 import security
 from services import fx_service, slack_service
-from services.autobuy_service import split_amount, ORDER_CALL_DELAY_SECONDS
+from services.autobuy_service import split_amount, FEE_FREE_THRESHOLD_USD, ORDER_CALL_DELAY_SECONDS
 from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_sellable_quantity
 
 logger = logging.getLogger(__name__)
+
+FEE_RATE = 0.001  # 9.9달러 초과 해외주식 매수/매도 수수료율 (매수/매도 동일, 사용자 확인값)
 
 # 개별 종목의 리밸런싱 계산 결과 - action(NONE/BUY/SELL)과 필요 거래금액(원화)까지 포함하는 순수 계산 결과.
 # execute_plan()이 이 dict에 orderId/error/result 등을 덧붙여 그대로 로그에 저장한다.
@@ -93,6 +95,14 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
                 raw_qty = item["tradeValueKrw"] / price_krw
                 qty = round(raw_qty, 4) if info["currency"] == "USD" else math.floor(raw_qty)
                 item["estimatedQuantity"] = qty if qty > 0 else None
+
+        # 해외주식 매수/매도 예상 수수료 - 9.9달러 이하(분할 옵션을 켰거나 애초에 소액)면 무료, 아니면 0.1%
+        # 국내주식은 이 정책 대상이 아니라 항상 None (수수료 미표시)
+        item["estimatedFeeKrw"] = None
+        if item["action"] in ("BUY", "SELL") and info["currency"] == "USD" and rate:
+            usd_amount = item["tradeValueKrw"] / rate
+            fee_free = bool(user.rebalance_split_fee_free) or usd_amount <= FEE_FREE_THRESHOLD_USD
+            item["estimatedFeeKrw"] = 0.0 if fee_free else round(item["tradeValueKrw"] * FEE_RATE, 2)
 
         plan.append(item)
 

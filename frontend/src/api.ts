@@ -603,6 +603,7 @@ export interface RebalanceTarget {
   action: 'NONE' | 'BUY' | 'SELL';
   tradeValueKrw: number;
   estimatedQuantity: number | null;
+  estimatedFeeKrw: number | null;
   note: string | null;
 }
 
