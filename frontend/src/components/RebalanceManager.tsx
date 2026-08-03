@@ -231,6 +231,12 @@ const RebalanceManager: React.FC = () => {
 
   const actionableCount = targets.filter(t => t.action !== 'NONE').length;
 
+  const targetWeightSum = targetRows.reduce((sum, row) => sum + (Number(row.targetWeightPct) || 0), 0);
+  const currentWeightSum = targetRows.reduce((sum, row) => {
+    const known = targets.find(t => t.symbol === row.symbol.trim().toUpperCase());
+    return sum + (known ? known.currentWeightPct : 0);
+  }, 0);
+
   const runsTotalPages = Math.max(1, Math.ceil(runs.length / runsPageSize));
   const runsPageClamped = Math.min(runsPage, runsTotalPages);
   const pagedRuns = runs.slice((runsPageClamped - 1) * runsPageSize, runsPageClamped * runsPageSize);
@@ -487,6 +493,20 @@ const RebalanceManager: React.FC = () => {
                 );
               })}
             </div>
+
+            {targetRows.length > 0 && (
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+                <span>
+                  목표 비중 합계:{' '}
+                  <span className={`font-medium ${Math.abs(targetWeightSum - 100) < 0.01 ? 'text-gray-700 dark:text-gray-300' : 'text-amber-600 dark:text-amber-400'}`}>
+                    {targetWeightSum.toFixed(1)}%
+                  </span>
+                </span>
+                <span>
+                  현재 비중 합계: <span className="font-medium text-gray-700 dark:text-gray-300">{currentWeightSum.toFixed(1)}%</span>
+                </span>
+              </div>
+            )}
 
             <button
               type="button"
