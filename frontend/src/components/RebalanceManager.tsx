@@ -31,6 +31,19 @@ const extractErrorMessage = (err: unknown, fallback: string) => {
   return fallback;
 };
 
+const formatEstimatedTrade = (t: RebalanceTarget) => {
+  if (t.action === 'NONE' || t.tradeValueKrw <= 0) return '-';
+  const actionLabel = t.action === 'BUY' ? '매수' : '매도';
+  let qtyLabel = '';
+  if (t.estimatedQuantity != null) {
+    qtyLabel =
+      t.currency === 'USD'
+        ? `${t.estimatedQuantity.toFixed(4).replace(/\.?0+$/, '')}주 · `
+        : `${Math.trunc(t.estimatedQuantity).toLocaleString()}주 · `;
+  }
+  return `${actionLabel} ${qtyLabel}₩${Math.trunc(t.tradeValueKrw).toLocaleString()}`;
+};
+
 const MODE_LABELS: Record<RebalanceMode, string> = { OFF: '끄기', NOTIFY_ONLY: '알림만', AUTO: '자동실행' };
 const STATUS_LABELS: Record<string, string> = {
   NO_ACTION: '변경 없음',
@@ -327,13 +340,14 @@ const RebalanceManager: React.FC = () => {
         ) : (
           <div className="space-y-2">
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[560px] text-left text-sm text-gray-600 dark:text-gray-300">
+              <table className="w-full min-w-[680px] text-left text-sm text-gray-600 dark:text-gray-300">
                 <thead className="text-xs text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                   <tr>
-                    <th className="px-2 py-2">종목코드</th>
-                    <th className="px-2 py-2">목표 비중 (%)</th>
+                    <th className="px-2 py-2 w-28">종목코드</th>
+                    <th className="px-2 py-2 w-20">목표 비중 (%)</th>
                     <th className="px-2 py-2">현재 비중</th>
                     <th className="px-2 py-2">드리프트</th>
+                    <th className="px-2 py-2">예상 매매</th>
                     <th className="px-2 py-2"></th>
                   </tr>
                 </thead>
@@ -373,6 +387,15 @@ const RebalanceManager: React.FC = () => {
                                 <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">{known.note}</div>
                               )}
                             </div>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td className="px-2 py-2 whitespace-nowrap">
+                          {known ? (
+                            <span className={known.action === 'BUY' ? 'text-red-500 dark:text-red-400' : known.action === 'SELL' ? 'text-blue-500 dark:text-blue-400' : ''}>
+                              {formatEstimatedTrade(known)}
+                            </span>
                           ) : (
                             '-'
                           )}
@@ -442,6 +465,11 @@ const RebalanceManager: React.FC = () => {
                         </div>
                       </div>
                     </div>
+                    {known && known.action !== 'NONE' && (
+                      <div className={`text-xs font-medium ${known.action === 'BUY' ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                        예상 매매: {formatEstimatedTrade(known)}
+                      </div>
+                    )}
                     {known?.note && <div className="text-[11px] text-amber-600 dark:text-amber-400">{known.note}</div>}
                   </div>
                 );

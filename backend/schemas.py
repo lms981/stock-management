@@ -293,11 +293,13 @@ class RebalanceTargetsUpdate(BaseModel):
 class RebalanceTargetResponse(BaseModel):
     symbol: str
     name: Optional[str] = None
+    currency: Optional[str] = None
     currentWeightPct: float
     targetWeightPct: float
     driftPct: float
     action: str  # NONE, BUY, SELL
     tradeValueKrw: float
+    estimatedQuantity: Optional[float] = None
     note: Optional[str] = None
 
 # 리밸런싱 실행/알림 설정

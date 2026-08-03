@@ -23,11 +23,13 @@ async def read_targets(
         schemas.RebalanceTargetResponse(
             symbol=item["symbol"],
             name=item["name"],
+            currency=item["currency"],
             currentWeightPct=item["currentWeightPct"],
             targetWeightPct=item["targetWeightPct"],
             driftPct=item["driftPct"],
             action=item["action"],
             tradeValueKrw=item["tradeValueKrw"],
+            estimatedQuantity=item["estimatedQuantity"],
             note=item["note"],
         )
         for item in plan
@@ -54,11 +56,13 @@ async def update_targets(
         schemas.RebalanceTargetResponse(
             symbol=item["symbol"],
             name=item["name"],
+            currency=item["currency"],
             currentWeightPct=item["currentWeightPct"],
             targetWeightPct=item["targetWeightPct"],
             driftPct=item["driftPct"],
             action=item["action"],
             tradeValueKrw=item["tradeValueKrw"],
+            estimatedQuantity=item["estimatedQuantity"],
             note=item["note"],
         )
         for item in plan

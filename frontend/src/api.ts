@@ -596,11 +596,13 @@ export const deleteDividendHistory = (id: number) =>
 export interface RebalanceTarget {
   symbol: string;
   name: string | null;
+  currency: string | null;
   currentWeightPct: number;
   targetWeightPct: number;
   driftPct: number;
   action: 'NONE' | 'BUY' | 'SELL';
   tradeValueKrw: number;
+  estimatedQuantity: number | null;
   note: string | null;
 }
 
