@@ -18,6 +18,7 @@ import {
   type AssetSummary,
 } from '../api';
 import SymbolAutocompleteInput from './SymbolAutocompleteInput';
+import Pagination from './Pagination';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -81,6 +82,8 @@ const RebalanceManager: React.FC = () => {
   const [runs, setRuns] = useState<RebalanceRunEntry[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
   const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
+  const [runsPage, setRunsPage] = useState(1);
+  const [runsPageSize, setRunsPageSize] = useState(10);
 
   const fetchSettings = () => {
     getRebalanceSettings().then(res => {
@@ -108,7 +111,7 @@ const RebalanceManager: React.FC = () => {
 
   const fetchRuns = () => {
     setRunsLoading(true);
-    getRebalanceRuns(20)
+    getRebalanceRuns(100)
       .then(setRuns)
       .catch(() => {})
       .finally(() => setRunsLoading(false));
@@ -206,6 +209,10 @@ const RebalanceManager: React.FC = () => {
   };
 
   const actionableCount = targets.filter(t => t.action !== 'NONE').length;
+
+  const runsTotalPages = Math.max(1, Math.ceil(runs.length / runsPageSize));
+  const runsPageClamped = Math.min(runsPage, runsTotalPages);
+  const pagedRuns = runs.slice((runsPageClamped - 1) * runsPageSize, runsPageClamped * runsPageSize);
 
   return (
     <div className="space-y-6">
@@ -525,7 +532,7 @@ const RebalanceManager: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {runs.map(run => (
+                {pagedRuns.map(run => (
                   <React.Fragment key={run.id}>
                     <tr
                       className="border-b border-gray-50 dark:border-gray-800/60 cursor-pointer hover:bg-gray-50/70 dark:hover:bg-gray-800/40"
@@ -590,7 +597,7 @@ const RebalanceManager: React.FC = () => {
 
         {!runsLoading && runs.length > 0 && (
           <div className="md:hidden space-y-2">
-            {runs.map(run => {
+            {pagedRuns.map(run => {
               const details = run.details.filter(d => d.action !== 'NONE' || d.note);
               const expanded = expandedRunId === run.id;
               return (
@@ -657,6 +664,19 @@ const RebalanceManager: React.FC = () => {
               );
             })}
           </div>
+        )}
+
+        {!runsLoading && runs.length > 0 && (
+          <Pagination
+            page={runsPageClamped}
+            pageSize={runsPageSize}
+            totalItems={runs.length}
+            onPageChange={setRunsPage}
+            onPageSizeChange={size => {
+              setRunsPageSize(size);
+              setRunsPage(1);
+            }}
+          />
         )}
       </div>
     </div>

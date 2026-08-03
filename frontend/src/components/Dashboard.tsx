@@ -150,6 +150,19 @@ const Dashboard: React.FC = () => {
     [assets]
   );
 
+  // My Stocks에서 지정한 그룹 기준으로 비중을 합산 (미분류는 하나로 묶음)
+  const groupChartData = useMemo(() => {
+    const byGroup = new Map<string, { label: string; amount: number }>();
+    for (const a of assets) {
+      const key = a.groupId != null ? `group-${a.groupId}` : 'ungrouped';
+      const label = a.groupName ?? '미분류';
+      const entry = byGroup.get(key) ?? { label, amount: 0 };
+      entry.amount += a.evaluationAmountKrw;
+      byGroup.set(key, entry);
+    }
+    return Array.from(byGroup.entries()).map(([key, v]) => ({ key, label: v.label, amount: v.amount }));
+  }, [assets]);
+
   return (
     <div className="space-y-6">
       {loading && <div className="p-8 text-gray-500 dark:text-gray-400 text-sm">불러오는 중...</div>}
@@ -218,25 +231,30 @@ const Dashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            <div className="xl:col-span-2 bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
-              <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center gap-2">
-                  <PieChart size={18} className="text-blue-600 dark:text-blue-400" />
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">포트폴리오 구성</h3>
-                </div>
-                {rate && (
-                  <span className="text-xs text-gray-400 dark:text-gray-500">
-                    1 USD = ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준으로 환산
-                  </span>
-                )}
+          <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-2">
+                <PieChart size={18} className="text-blue-600 dark:text-blue-400" />
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">포트폴리오 구성</h3>
               </div>
-              <PortfolioChart data={chartData} currency="KRW" />
+              {rate && (
+                <span className="text-xs text-gray-400 dark:text-gray-500">
+                  1 USD = ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준으로 환산
+                </span>
+              )}
             </div>
+            <PortfolioChart data={chartData} currency="KRW" />
+          </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-6">상위 비중</h3>
               <MiniDonutChart data={chartData} currency="KRW" maxSlices={5} />
+            </div>
+
+            <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-6">그룹별 비중</h3>
+              <MiniDonutChart data={groupChartData} currency="KRW" />
             </div>
           </div>
 

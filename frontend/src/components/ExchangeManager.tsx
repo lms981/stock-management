@@ -14,6 +14,7 @@ import {
   type ExchangeRateInfo,
   type UserBalance,
 } from '../api';
+import Pagination from './Pagination';
 
 const extractErrorMessage = (err: unknown, fallback: string) => {
   if (axios.isAxiosError(err)) {
@@ -52,6 +53,9 @@ const ExchangeManager: React.FC = () => {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
+
   const fromCurrency: Currency = direction === 'KRW_TO_USD' ? 'KRW' : 'USD';
   const toCurrency: Currency = direction === 'KRW_TO_USD' ? 'USD' : 'KRW';
 
@@ -77,6 +81,10 @@ const ExchangeManager: React.FC = () => {
       avgRateUsdToKrw: usdToKrwTotalUsd > 0 ? usdToKrwTotalKrw / usdToKrwTotalUsd : null,
     };
   }, [history]);
+
+  const historyTotalPages = Math.max(1, Math.ceil(history.length / historyPageSize));
+  const historyPageClamped = Math.min(historyPage, historyTotalPages);
+  const pagedHistory = history.slice((historyPageClamped - 1) * historyPageSize, historyPageClamped * historyPageSize);
 
   const fetchAll = async () => {
     setLoading(true);
@@ -397,7 +405,7 @@ const ExchangeManager: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {history.map(h => (
+                {pagedHistory.map(h => (
                   <tr key={h.id} className="border-b border-gray-50 dark:border-gray-800/60">
                     <td className="px-4 py-4 text-gray-500 dark:text-gray-400">{new Date(`${h.created_at}Z`).toLocaleString()}</td>
                     <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
@@ -445,7 +453,7 @@ const ExchangeManager: React.FC = () => {
 
         {!loading && history.length > 0 && (
           <div className="md:hidden space-y-3">
-            {history.map(h => (
+            {pagedHistory.map(h => (
               <div key={h.id} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -500,6 +508,19 @@ const ExchangeManager: React.FC = () => {
               </div>
             ))}
           </div>
+        )}
+
+        {!loading && history.length > 0 && (
+          <Pagination
+            page={historyPageClamped}
+            pageSize={historyPageSize}
+            totalItems={history.length}
+            onPageChange={setHistoryPage}
+            onPageSizeChange={size => {
+              setHistoryPageSize(size);
+              setHistoryPage(1);
+            }}
+          />
         )}
       </div>
     </div>

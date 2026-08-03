@@ -17,6 +17,7 @@ import {
   type AssetSummary,
 } from '../api';
 import SymbolAutocompleteInput from './SymbolAutocompleteInput';
+import Pagination from './Pagination';
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
@@ -91,6 +92,8 @@ const AutoBuyManager: React.FC = () => {
 
   const [runs, setRuns] = useState<AutoBuyRunEntry[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
+  const [runsPage, setRunsPage] = useState(1);
+  const [runsPageSize, setRunsPageSize] = useState(10);
 
   const fetchPlans = () => {
     setPlansLoading(true);
@@ -102,7 +105,7 @@ const AutoBuyManager: React.FC = () => {
 
   const fetchRuns = () => {
     setRunsLoading(true);
-    getAutoBuyRuns(undefined, 20)
+    getAutoBuyRuns(undefined, 100)
       .then(setRuns)
       .catch(() => {})
       .finally(() => setRunsLoading(false));
@@ -242,6 +245,10 @@ const AutoBuyManager: React.FC = () => {
 
   // 실행 이력엔 종목코드가 스냅샷으로 저장되어 플랜이 삭제돼도 표시된다. 마이그레이션 이전 기록만 planId로 대체 표시.
   const symbolForRun = (run: AutoBuyRunEntry) => run.symbol ?? plans.find(p => p.id === run.planId)?.symbol ?? `#${run.planId}`;
+
+  const runsTotalPages = Math.max(1, Math.ceil(runs.length / runsPageSize));
+  const runsPageClamped = Math.min(runsPage, runsTotalPages);
+  const pagedRuns = runs.slice((runsPageClamped - 1) * runsPageSize, runsPageClamped * runsPageSize);
 
   return (
     <div className="space-y-6">
@@ -492,31 +499,30 @@ const AutoBuyManager: React.FC = () => {
                 <tr>
                   <th className="px-2 py-2">실행 시각</th>
                   <th className="px-2 py-2">종목</th>
+                  <th className="px-2 py-2">주문금액</th>
                   <th className="px-2 py-2">트리거</th>
                   <th className="px-2 py-2">상태</th>
-                  <th className="px-2 py-2">내역</th>
                   <th className="px-2 py-2"></th>
                 </tr>
               </thead>
               <tbody>
-                {runs.map(run => (
+                {pagedRuns.map(run => (
                   <tr key={run.id} className="border-b border-gray-50 dark:border-gray-800/60">
                     <td className="px-2 py-2 whitespace-nowrap">{new Date(`${run.executedAt}Z`).toLocaleString()}</td>
                     <td className="px-2 py-2">{symbolForRun(run)}</td>
+                    <td className="px-2 py-2">
+                      {run.details.map((d, i) => (
+                        <div key={i}>
+                          {d.amount != null ? `$${d.amount}` : d.quantity != null ? `${d.quantity}주` : ''}
+                          {d.error && <span className="text-red-600 dark:text-red-400"> · {d.error}</span>}
+                        </div>
+                      ))}
+                    </td>
                     <td className="px-2 py-2">{run.trigger === 'SCHEDULED' ? '예약' : '수동'}</td>
                     <td className="px-2 py-2">
                       <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[run.status] ?? ''}`}>
                         {STATUS_LABELS[run.status] ?? run.status}
                       </span>
-                    </td>
-                    <td className="px-2 py-2">
-                      {run.details.map((d, i) => (
-                        <div key={i}>
-                          {d.amount != null ? `$${d.amount}` : d.quantity != null ? `${d.quantity}주` : ''}
-                          {d.orderId && <span className="text-green-600 dark:text-green-400"> · 주문 {d.orderId}</span>}
-                          {d.error && <span className="text-red-600 dark:text-red-400"> · {d.error}</span>}
-                        </div>
-                      ))}
                     </td>
                     <td className="px-2 py-2 text-right">
                       <button
@@ -536,7 +542,7 @@ const AutoBuyManager: React.FC = () => {
 
         {!runsLoading && runs.length > 0 && (
           <div className="md:hidden space-y-2">
-            {runs.map(run => (
+            {pagedRuns.map(run => (
               <div key={run.id} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -563,7 +569,6 @@ const AutoBuyManager: React.FC = () => {
                     {run.details.map((d, i) => (
                       <div key={i}>
                         {d.amount != null ? `$${d.amount}` : d.quantity != null ? `${d.quantity}주` : ''}
-                        {d.orderId && <span className="text-green-600 dark:text-green-400"> · 주문 {d.orderId}</span>}
                         {d.error && <span className="text-red-600 dark:text-red-400"> · {d.error}</span>}
                       </div>
                     ))}
@@ -572,6 +577,19 @@ const AutoBuyManager: React.FC = () => {
               </div>
             ))}
           </div>
+        )}
+
+        {!runsLoading && runs.length > 0 && (
+          <Pagination
+            page={runsPageClamped}
+            pageSize={runsPageSize}
+            totalItems={runs.length}
+            onPageChange={setRunsPage}
+            onPageSizeChange={size => {
+              setRunsPageSize(size);
+              setRunsPage(1);
+            }}
+          />
         )}
       </div>
     </div>
