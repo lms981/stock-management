@@ -5,6 +5,16 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Portfolio Engine</title>
+
+    <!-- PWA: 홈 화면에 추가했을 때 아이콘/이름/독립 실행(주소창 없이) 설정 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#4f46e5" />
+
+    <!-- iOS Safari는 manifest.json을 안 읽고 아래 메타 태그로 홈 화면 추가를 처리함 -->
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Portfolio" />
   </head>
   <body>
     <div id="root"></div>

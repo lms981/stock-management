@@ -37,8 +37,17 @@ const PageHeader = ({ title, subtitle }: { title: string; subtitle: string }) =>
 );
 
 
+const ACTIVE_VIEW_STORAGE_KEY = 'activeView';
+
 const App = () => {
-  const [activeView, setActiveView] = useState('Dashboard');
+  const [activeView, setActiveViewState] = useState(() => {
+    const saved = localStorage.getItem(ACTIVE_VIEW_STORAGE_KEY);
+    return saved && VIEWS[saved] ? saved : 'Dashboard';
+  });
+  const setActiveView = (view: string) => {
+    setActiveViewState(view);
+    localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, view);
+  };
   const { theme, toggleTheme } = useTheme();
   const [authReady, setAuthReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -71,6 +80,14 @@ const App = () => {
     window.addEventListener('auth:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
+
+  // localStorage에 저장된 마지막 화면이 Admin인데 이 계정이 관리자가 아니면(권한 회수 등) Dashboard로 되돌림
+  useEffect(() => {
+    if (profile && !profile.isAdmin && activeView === 'Admin') {
+      setActiveView('Dashboard');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
 
   const meta = VIEWS[activeView];
 
