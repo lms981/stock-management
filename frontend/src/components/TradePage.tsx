@@ -191,7 +191,7 @@ const TradePage: React.FC = () => {
         {rankingsLoading && <div className="p-8 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>}
 
         {!rankingsLoading && rankings.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
               <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
                 <tr>
@@ -225,6 +225,35 @@ const TradePage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!rankingsLoading && rankings.length > 0 && (
+          <div className="md:hidden space-y-2">
+            {rankings.map(r => (
+              <div key={r.symbol} className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 dark:border-gray-800 p-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs text-gray-400 dark:text-gray-500 shrink-0 w-4">{r.rank}</span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                      {r.name} <span className="text-gray-400 dark:text-gray-500">({r.symbol})</span>
+                    </div>
+                    <div className="text-xs mt-0.5">
+                      <span className="text-gray-500 dark:text-gray-400">{formatPrice(r.price.lastPrice, r.currency)}</span>
+                      <span className={`ml-1.5 font-medium ${Number(r.price.changeRate) >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                        {(Number(r.price.changeRate) * 100).toFixed(2)}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => selectStock({ symbol: r.symbol, name: r.name, currency: r.currency, lastPrice: r.price.lastPrice })}
+                  className="shrink-0 px-3 py-1.5 bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 rounded-lg text-xs font-medium hover:bg-red-100 dark:hover:bg-red-900 transition"
+                >
+                  매수하기
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>

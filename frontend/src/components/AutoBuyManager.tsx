@@ -486,7 +486,7 @@ const AutoBuyManager: React.FC = () => {
           <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">실행 이력이 없습니다.</div>
         )}
         {!runsLoading && runs.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs text-gray-600 dark:text-gray-300">
               <thead className="text-[11px] text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                 <tr>
@@ -531,6 +531,46 @@ const AutoBuyManager: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!runsLoading && runs.length > 0 && (
+          <div className="md:hidden space-y-2">
+            {runs.map(run => (
+              <div key={run.id} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{symbolForRun(run)}</div>
+                    <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+                      {new Date(`${run.executedAt}Z`).toLocaleString()} · {run.trigger === 'SCHEDULED' ? '예약' : '수동'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[run.status] ?? ''}`}>
+                      {STATUS_LABELS[run.status] ?? run.status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRun(run.id)}
+                      className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+                {run.details.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-gray-50 dark:border-gray-800/60 text-xs text-gray-600 dark:text-gray-300 space-y-0.5">
+                    {run.details.map((d, i) => (
+                      <div key={i}>
+                        {d.amount != null ? `$${d.amount}` : d.quantity != null ? `${d.quantity}주` : ''}
+                        {d.orderId && <span className="text-green-600 dark:text-green-400"> · 주문 {d.orderId}</span>}
+                        {d.error && <span className="text-red-600 dark:text-red-400"> · {d.error}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

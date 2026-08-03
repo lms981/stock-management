@@ -309,7 +309,7 @@ const RebalanceManager: React.FC = () => {
           <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>
         ) : (
           <div className="space-y-2">
-            <div className="overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full min-w-[560px] text-left text-sm text-gray-600 dark:text-gray-300">
                 <thead className="text-xs text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                   <tr>
@@ -374,6 +374,61 @@ const RebalanceManager: React.FC = () => {
                   })}
                 </tbody>
               </table>
+            </div>
+
+            <div className="md:hidden space-y-2">
+              {targetRows.map((row, idx) => {
+                const known = targets.find(t => t.symbol === row.symbol.trim().toUpperCase());
+                return (
+                  <div key={idx} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <SymbolAutocompleteInput
+                        value={row.symbol}
+                        onChange={v => handleRowChange(idx, 'symbol', v)}
+                        assets={heldAssets}
+                        placeholder="AAPL"
+                        className={`${inputClass} flex-1`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRow(idx)}
+                        className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition shrink-0"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-gray-400 dark:text-gray-500 mb-1">목표 비중 (%)</label>
+                        <input
+                          value={row.targetWeightPct}
+                          onChange={e => handleRowChange(idx, 'targetWeightPct', e.target.value)}
+                          placeholder="10"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-gray-400 dark:text-gray-500 mb-1">현재 비중</div>
+                        <div className="text-sm text-gray-500 dark:text-gray-400 py-2">{known ? `${known.currentWeightPct.toFixed(1)}%` : '-'}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-gray-400 dark:text-gray-500 mb-1">드리프트</div>
+                        <div className="text-sm py-2">
+                          {known ? (
+                            <span className={Math.abs(known.driftPct) >= 0.01 ? (known.driftPct > 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400') : ''}>
+                              {known.driftPct > 0 ? '+' : ''}
+                              {known.driftPct.toFixed(1)}%p
+                            </span>
+                          ) : (
+                            '-'
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {known?.note && <div className="text-[11px] text-amber-600 dark:text-amber-400">{known.note}</div>}
+                  </div>
+                );
+              })}
             </div>
 
             <button
@@ -457,7 +512,7 @@ const RebalanceManager: React.FC = () => {
           <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">실행 이력이 없습니다.</div>
         )}
         {!runsLoading && runs.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs text-gray-600 dark:text-gray-300">
               <thead className="text-[11px] text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                 <tr>
@@ -530,6 +585,77 @@ const RebalanceManager: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!runsLoading && runs.length > 0 && (
+          <div className="md:hidden space-y-2">
+            {runs.map(run => {
+              const details = run.details.filter(d => d.action !== 'NONE' || d.note);
+              const expanded = expandedRunId === run.id;
+              return (
+                <div key={run.id} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3">
+                  <div
+                    className="flex items-center justify-between gap-2 cursor-pointer"
+                    onClick={() => setExpandedRunId(id => (id === run.id ? null : run.id))}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {expanded ? (
+                        <ChevronDown size={14} className="text-gray-400 dark:text-gray-500 shrink-0" />
+                      ) : (
+                        <ChevronRight size={14} className="text-gray-400 dark:text-gray-500 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate">{new Date(`${run.executedAt}Z`).toLocaleString()}</div>
+                        <div className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
+                          {run.trigger === 'SCHEDULED' ? '예약' : '수동'} · {MODE_LABELS[run.mode]}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${STATUS_STYLES[run.status] ?? ''}`}>
+                        {STATUS_LABELS[run.status] ?? run.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          handleDeleteRun(run.id);
+                        }}
+                        className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                  {expanded && (
+                    <div className="mt-3 pt-3 border-t border-gray-50 dark:border-gray-800/60">
+                      {details.length === 0 ? (
+                        <p className="text-gray-400 dark:text-gray-500">조정한 종목이 없습니다.</p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {details.map(d => (
+                            <li key={d.symbol}>
+                              {d.name || d.symbol}({d.symbol}): {d.currentWeightPct.toFixed(1)}% → 목표 {d.targetWeightPct.toFixed(1)}%
+                              {d.action !== 'NONE' && (
+                                <>
+                                  {' · '}
+                                  {d.action === 'BUY' ? '매수' : '매도'} {d.tradeValueKrw.toLocaleString()}원
+                                </>
+                              )}
+                              {d.orderId && <span className="text-green-600 dark:text-green-400"> · 주문 {d.orderId}</span>}
+                              {d.error && <span className="text-red-600 dark:text-red-400"> · 실패: {d.error}</span>}
+                              {d.result && <span className="text-gray-400 dark:text-gray-500"> · {d.result}</span>}
+                              {d.note && <span className="text-amber-600 dark:text-amber-400"> · {d.note}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

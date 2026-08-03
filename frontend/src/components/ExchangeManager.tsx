@@ -384,7 +384,7 @@ const ExchangeManager: React.FC = () => {
         )}
 
         {!loading && history.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
               <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
                 <tr>
@@ -440,6 +440,65 @@ const ExchangeManager: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && history.length > 0 && (
+          <div className="md:hidden space-y-3">
+            {history.map(h => (
+              <div key={h.id} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-gray-900 dark:text-gray-100">
+                      {h.from_currency} → {h.to_currency}
+                    </div>
+                    <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{new Date(`${h.created_at}Z`).toLocaleString()}</div>
+                  </div>
+                  {confirmingDeleteId === h.id ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-xs text-gray-400 dark:text-gray-500 mr-1">삭제할까요?</span>
+                      <button
+                        onClick={() => handleDeleteHistory(h.id)}
+                        disabled={deletingId === h.id}
+                        title="삭제 확인"
+                        className="p-1 rounded-md bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900 transition disabled:opacity-50"
+                      >
+                        <Check size={14} />
+                      </button>
+                      <button
+                        onClick={() => setConfirmingDeleteId(null)}
+                        title="취소"
+                        className="p-1 rounded-md bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmingDeleteId(h.id)}
+                      title="환전 기록 삭제"
+                      className="p-1 rounded-md text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition shrink-0"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 mt-3 text-xs">
+                  <div>
+                    <div className="text-gray-400 dark:text-gray-500">보낸 금액</div>
+                    <div className="text-gray-700 dark:text-gray-300">{formatByCurrency(h.from_amount, h.from_currency)}</div>
+                  </div>
+                  <div>
+                    <div className="text-gray-400 dark:text-gray-500">받은 금액</div>
+                    <div className="text-gray-700 dark:text-gray-300">{formatByCurrency(h.to_amount, h.to_currency)}</div>
+                  </div>
+                  <div>
+                    <div className="text-gray-400 dark:text-gray-500">적용 환율</div>
+                    <div className="text-gray-700 dark:text-gray-300">{h.exchange_rate.toLocaleString()}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
