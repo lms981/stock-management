@@ -6,19 +6,20 @@ import logging
 from typing import Optional
 from database import SessionLocal
 import models
-from services import auth_service, db_portfolio_service, rebalance_service, autobuy_service
+from services import auth_service, db_portfolio_service, rebalance_service, autobuy_service, snapshot_service
 
 logger = logging.getLogger(__name__)
 
 SYNC_INTERVAL_SECONDS = 60
 REBALANCE_CHECK_INTERVAL_SECONDS = 60
 AUTOBUY_CHECK_INTERVAL_SECONDS = 60
-DEFAULT_USER_ID = 1
+SNAPSHOT_CHECK_INTERVAL_SECONDS = 3600  # 하루 1건만 저장하면 되므로 1시간마다 확인
 KST_OFFSET = datetime.timedelta(hours=9)
 
 _task: Optional[asyncio.Task] = None
 _rebalance_task: Optional[asyncio.Task] = None
 _autobuy_task: Optional[asyncio.Task] = None
+_snapshot_task: Optional[asyncio.Task] = None
 
 
 async def _sync_loop():
@@ -26,16 +27,27 @@ async def _sync_loop():
         try:
             db = SessionLocal()
             try:
-                user = db.query(models.User).filter(models.User.id == DEFAULT_USER_ID).first()
-                if user:
-                    manager = auth_service.get_user_toss_manager(user)
-                    result = await db_portfolio_service.db_sync_toss_portfolio(db, user_id=user.id, manager=manager)
-                    if result.get("status") == "ERROR":
-                        logger.warning(f"[HoldingsSync] 자동 동기화 실패: {result.get('message')}")
+                # 토스 API를 연동해둔 유저만 대상으로 함 (연동 안 한 유저는 매번 에러가 날 뿐이라 애초에 제외)
+                users = (
+                    db.query(models.User)
+                    .filter(
+                        models.User.toss_client_id_encrypted.isnot(None),
+                        models.User.toss_api_key_encrypted.isnot(None),
+                    )
+                    .all()
+                )
+                for user in users:
+                    try:
+                        manager = auth_service.get_user_toss_manager(user)
+                        result = await db_portfolio_service.db_sync_toss_portfolio(db, user_id=user.id, manager=manager)
+                        if result.get("status") == "ERROR":
+                            logger.warning(f"[HoldingsSync] user={user.id} 자동 동기화 실패: {result.get('message')}")
+                    except Exception as e:
+                        logger.error(f"[HoldingsSync] user={user.id} 동기화 중 예외 발생: {e}")
             finally:
                 db.close()
         except Exception as e:
-            logger.error(f"[HoldingsSync] 자동 동기화 중 예외 발생: {e}")
+            logger.error(f"[HoldingsSync] 동기화 루프 중 예외 발생: {e}")
 
         await asyncio.sleep(SYNC_INTERVAL_SECONDS)
 
@@ -55,29 +67,36 @@ async def _rebalance_loop():
         try:
             db = SessionLocal()
             try:
-                user = db.query(models.User).filter(models.User.id == DEFAULT_USER_ID).first()
-                if user and user.rebalance_mode != "OFF" and user.rebalance_schedule_time:
-                    now_kst = datetime.datetime.utcnow() + KST_OFFSET
-                    today = now_kst.date()
-                    today_str = today.strftime("%Y-%m-%d")
-                    current_hm = now_kst.strftime("%H:%M")
+                users = (
+                    db.query(models.User)
+                    .filter(models.User.rebalance_mode != "OFF", models.User.rebalance_schedule_time.isnot(None))
+                    .all()
+                )
+                for user in users:
+                    try:
+                        now_kst = datetime.datetime.utcnow() + KST_OFFSET
+                        today = now_kst.date()
+                        today_str = today.strftime("%Y-%m-%d")
+                        current_hm = now_kst.strftime("%H:%M")
 
-                    if user.rebalance_last_run_date:
-                        last_run = datetime.datetime.strptime(user.rebalance_last_run_date, "%Y-%m-%d").date()
-                        due = today >= _add_months(last_run, user.rebalance_interval_months or 1)
-                    else:
-                        due = True
+                        if user.rebalance_last_run_date:
+                            last_run = datetime.datetime.strptime(user.rebalance_last_run_date, "%Y-%m-%d").date()
+                            due = today >= _add_months(last_run, user.rebalance_interval_months or 1)
+                        else:
+                            due = True
 
-                    if due and current_hm >= user.rebalance_schedule_time:
-                        manager = auth_service.get_user_toss_manager(user)
-                        plan = await rebalance_service.compute_plan(db, user)
-                        await rebalance_service.execute_plan(db, user, manager, plan, mode=user.rebalance_mode, trigger="SCHEDULED")
-                        user.rebalance_last_run_date = today_str
-                        db.commit()
+                        if due and current_hm >= user.rebalance_schedule_time:
+                            manager = auth_service.get_user_toss_manager(user)
+                            plan = await rebalance_service.compute_plan(db, user)
+                            await rebalance_service.execute_plan(db, user, manager, plan, mode=user.rebalance_mode, trigger="SCHEDULED")
+                            user.rebalance_last_run_date = today_str
+                            db.commit()
+                    except Exception as e:
+                        logger.error(f"[Rebalance] user={user.id} 예약 실행 중 예외 발생: {e}")
             finally:
                 db.close()
         except Exception as e:
-            logger.error(f"[Rebalance] 예약 실행 중 예외 발생: {e}")
+            logger.error(f"[Rebalance] 예약 실행 루프 중 예외 발생: {e}")
 
         await asyncio.sleep(REBALANCE_CHECK_INTERVAL_SECONDS)
 
@@ -88,48 +107,80 @@ async def _autobuy_loop():
         try:
             db = SessionLocal()
             try:
-                user = db.query(models.User).filter(models.User.id == DEFAULT_USER_ID).first()
-                if user:
-                    now_kst = datetime.datetime.utcnow() + KST_OFFSET
-                    today_str = now_kst.strftime("%Y-%m-%d")
-                    current_hm = now_kst.strftime("%H:%M")
+                now_kst = datetime.datetime.utcnow() + KST_OFFSET
+                today_str = now_kst.strftime("%Y-%m-%d")
+                current_hm = now_kst.strftime("%H:%M")
 
-                    plans = (
-                        db.query(models.AutoBuyPlan)
-                        .filter(models.AutoBuyPlan.user_id == user.id, models.AutoBuyPlan.enabled == True)  # noqa: E712
-                        .all()
-                    )
-                    manager = None
-                    for plan in plans:
+                plans = db.query(models.AutoBuyPlan).filter(models.AutoBuyPlan.enabled == True).all()  # noqa: E712
+                user_cache: dict[int, models.User] = {}
+                manager_cache: dict[int, object] = {}
+
+                for plan in plans:
+                    try:
                         if plan.last_run_date == today_str:
                             continue
                         if current_hm < plan.schedule_time:
                             continue
                         if not autobuy_service.matches_schedule(plan, now_kst.date()):
                             continue
+
+                        user = user_cache.get(plan.user_id)
+                        if user is None:
+                            user = db.query(models.User).filter(models.User.id == plan.user_id).first()
+                            if user is None:
+                                continue
+                            user_cache[plan.user_id] = user
+
+                        manager = manager_cache.get(plan.user_id)
                         if manager is None:
                             manager = auth_service.get_user_toss_manager(user)
+                            manager_cache[plan.user_id] = manager
+
                         await autobuy_service.execute_plan(db, user, manager, plan, trigger="SCHEDULED")
+                    except Exception as e:
+                        logger.error(f"[AutoBuy] plan={plan.id} (user={plan.user_id}) 예약 실행 중 예외 발생: {e}")
             finally:
                 db.close()
         except Exception as e:
-            logger.error(f"[AutoBuy] 예약 실행 중 예외 발생: {e}")
+            logger.error(f"[AutoBuy] 예약 실행 루프 중 예외 발생: {e}")
 
         await asyncio.sleep(AUTOBUY_CHECK_INTERVAL_SECONDS)
 
 
+# 매 시간마다 깨어나서, 오늘 날짜 스냅샷이 아직 없으면 총자산(주식 평가금액 + 현금)을 저장한다.
+async def _snapshot_loop():
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                users = db.query(models.User).all()
+                for user in users:
+                    try:
+                        await snapshot_service.take_snapshot_if_needed(db, user)
+                    except Exception as e:
+                        logger.error(f"[Snapshot] user={user.id} 스냅샷 저장 중 예외 발생: {e}")
+            finally:
+                db.close()
+        except Exception as e:
+            logger.error(f"[Snapshot] 스냅샷 루프 중 예외 발생: {e}")
+
+        await asyncio.sleep(SNAPSHOT_CHECK_INTERVAL_SECONDS)
+
+
 def start():
-    global _task, _rebalance_task, _autobuy_task
+    global _task, _rebalance_task, _autobuy_task, _snapshot_task
     if _task is None:
         _task = asyncio.create_task(_sync_loop())
     if _rebalance_task is None:
         _rebalance_task = asyncio.create_task(_rebalance_loop())
     if _autobuy_task is None:
         _autobuy_task = asyncio.create_task(_autobuy_loop())
+    if _snapshot_task is None:
+        _snapshot_task = asyncio.create_task(_snapshot_loop())
 
 
 def stop():
-    global _task, _rebalance_task, _autobuy_task
+    global _task, _rebalance_task, _autobuy_task, _snapshot_task
     if _task is not None:
         _task.cancel()
         _task = None
@@ -139,3 +190,6 @@ def stop():
     if _autobuy_task is not None:
         _autobuy_task.cancel()
         _autobuy_task = None
+    if _snapshot_task is not None:
+        _snapshot_task.cancel()
+        _snapshot_task = None

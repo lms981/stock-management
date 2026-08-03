@@ -5,7 +5,7 @@ from fastapi import HTTPException
 import models, schemas
 
 
-def create_dividend_history(db: Session, payload: schemas.DividendHistoryCreate, user_id: int = 1) -> models.DividendHistory:
+def create_dividend_history(db: Session, payload: schemas.DividendHistoryCreate, user_id: int) -> models.DividendHistory:
     history = models.DividendHistory(
         user_id=user_id,
         symbol=payload.symbol.upper(),
@@ -22,7 +22,7 @@ def create_dividend_history(db: Session, payload: schemas.DividendHistoryCreate,
     return history
 
 
-def get_dividend_history(db: Session, user_id: int = 1) -> List[models.DividendHistory]:
+def get_dividend_history(db: Session, user_id: int) -> List[models.DividendHistory]:
     return (
         db.query(models.DividendHistory)
         .filter(models.DividendHistory.user_id == user_id)

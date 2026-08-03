@@ -4,7 +4,7 @@ from typing import List
 from database import get_db
 import schemas, services, models
 
-from services import db_portfolio_service, classification_service, market_data_service, auth_service, ai_service, holding_group_service
+from services import db_portfolio_service, classification_service, market_data_service, auth_service, ai_service, holding_group_service, snapshot_service
 
 router = APIRouter()
 
@@ -172,5 +172,14 @@ def update_cash_group(
     db.commit()
     db.refresh(current_user)
     return schemas.CashGroupResponse(krwGroupId=current_user.cash_krw_group_id, usdGroupId=current_user.cash_usd_group_id)
+
+# 대시보드 "총자산 추이" 차트용 - 하루 1회 스케줄러가 저장해둔 스냅샷을 날짜 오름차순으로 반환
+@router.get("/snapshots", response_model=List[schemas.PortfolioSnapshotEntry])
+def read_snapshots(
+    days: int = Query(90, ge=1, le=365),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    return snapshot_service.get_history(db, user_id=current_user.id, days=days)
 
 

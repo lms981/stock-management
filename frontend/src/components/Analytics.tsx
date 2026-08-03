@@ -1,7 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { PieChart, Layers, Tags, Coins, TrendingUp } from 'lucide-react';
-import { getAssets, getDividendHistory, getUsdKrwRate, type AssetSummary, type DividendHistoryEntry } from '../api';
+import {
+  getAssets,
+  getDividendHistory,
+  getUsdKrwRate,
+  getPortfolioSnapshots,
+  type AssetSummary,
+  type DividendHistoryEntry,
+  type PortfolioSnapshotEntry,
+} from '../api';
 import PortfolioChart, { type HoldingWeight } from './PortfolioChart';
+import PortfolioHistoryChart from './PortfolioHistoryChart';
+import AiPortfolioAnalysis from './AiPortfolioAnalysis';
+
+const HISTORY_RANGE_OPTIONS: { label: string; days: number }[] = [
+  { label: '1개월', days: 30 },
+  { label: '3개월', days: 90 },
+  { label: '6개월', days: 180 },
+  { label: '1년', days: 365 },
+];
 
 const ASSET_TYPE_LABELS: Record<string, string> = {
   STOCK: '개별주',
@@ -78,6 +95,8 @@ const Analytics: React.FC = () => {
   const [assets, setAssets] = useState<AssetSummary[]>([]);
   const [dividends, setDividends] = useState<DividendHistoryEntry[]>([]);
   const [usdKrwRate, setUsdKrwRate] = useState(0);
+  const [snapshots, setSnapshots] = useState<PortfolioSnapshotEntry[]>([]);
+  const [historyDays, setHistoryDays] = useState(90);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,6 +112,12 @@ const Analytics: React.FC = () => {
       .catch(() => setError('데이터를 불러오지 못했습니다.'))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    getPortfolioSnapshots(historyDays)
+      .then(setSnapshots)
+      .catch(() => setSnapshots([]));
+  }, [historyDays]);
 
   const byAssetType = useMemo(() => groupByAmount(assets, a => ASSET_TYPE_LABELS[a.assetType] ?? a.assetType), [assets]);
   const byCurrency = useMemo(() => groupByAmount(assets, a => a.currency), [assets]);
@@ -120,6 +145,29 @@ const Analytics: React.FC = () => {
 
       {!loading && !error && (
         <>
+          <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+            <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">총자산 추이</h3>
+              <div className="flex items-center gap-1">
+                {HISTORY_RANGE_OPTIONS.map(opt => (
+                  <button
+                    key={opt.days}
+                    type="button"
+                    onClick={() => setHistoryDays(opt.days)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
+                      historyDays === opt.days
+                        ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
+                        : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <PortfolioHistoryChart data={snapshots} />
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Section icon={<PieChart size={18} className="text-blue-600 dark:text-blue-400" />} title="자산군별 비중">
               <PortfolioChart data={byAssetType} currency="KRW" />
@@ -144,6 +192,8 @@ const Analytics: React.FC = () => {
           <Section icon={<TrendingUp size={18} className="text-emerald-500" />} title="월별 배당 수령액 (KRW 환산)">
             <MonthlyBars data={byMonth} />
           </Section>
+
+          <AiPortfolioAnalysis />
         </>
       )}
     </div>

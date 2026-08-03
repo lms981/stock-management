@@ -48,6 +48,10 @@ export interface AdminUser {
   email: string;
   createdAt: string | null;
   hasTossCredentials: boolean;
+  lastTossSyncAt: string | null;
+  rebalanceMode: 'OFF' | 'NOTIFY_ONLY' | 'AUTO';
+  autoBuyEnabledCount: number;
+  autoBuyTotalCount: number;
 }
 
 export const getAdminUsers = () => axios.get<AdminUser[]>(`${API_BASE}/admin/users`).then(res => res.data);
@@ -716,6 +720,17 @@ export const runAutoBuyPlanNow = (id: number) =>
 
 export const getAutoBuyRuns = (planId?: number, limit = 20) =>
   axios.get<AutoBuyRunEntry[]>(`${API_BASE}/autobuy/runs`, { params: { plan_id: planId, limit } }).then(res => res.data);
+
+// 대시보드 "총자산 추이" 차트 - 스케줄러가 하루 1회 저장해둔 스냅샷 (날짜 오름차순)
+export interface PortfolioSnapshotEntry {
+  date: string; // "YYYY-MM-DD" (KST)
+  totalValueKrw: number;
+  assetsValueKrw: number;
+  cashValueKrw: number;
+}
+
+export const getPortfolioSnapshots = (days = 90) =>
+  axios.get<PortfolioSnapshotEntry[]>(`${API_BASE}/portfolio/snapshots`, { params: { days } }).then(res => res.data);
 
 export const deleteAutoBuyRun = (id: number) =>
   axios.delete(`${API_BASE}/autobuy/runs/${id}`);

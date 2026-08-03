@@ -5,7 +5,7 @@ from fastapi import HTTPException
 import models, schemas
 
 
-def create_group(db: Session, name: str, user_id: int = 1) -> models.HoldingGroup:
+def create_group(db: Session, name: str, user_id: int) -> models.HoldingGroup:
     group = models.HoldingGroup(user_id=user_id, name=name)
     db.add(group)
     db.commit()
@@ -13,7 +13,7 @@ def create_group(db: Session, name: str, user_id: int = 1) -> models.HoldingGrou
     return group
 
 
-def get_groups(db: Session, user_id: int = 1) -> List[models.HoldingGroup]:
+def get_groups(db: Session, user_id: int) -> List[models.HoldingGroup]:
     return (
         db.query(models.HoldingGroup)
         .filter(models.HoldingGroup.user_id == user_id)
@@ -22,7 +22,7 @@ def get_groups(db: Session, user_id: int = 1) -> List[models.HoldingGroup]:
     )
 
 
-def update_group(db: Session, group_id: int, name: str, user_id: int = 1) -> models.HoldingGroup:
+def update_group(db: Session, group_id: int, name: str, user_id: int) -> models.HoldingGroup:
     group = (
         db.query(models.HoldingGroup)
         .filter(models.HoldingGroup.id == group_id, models.HoldingGroup.user_id == user_id)
@@ -38,7 +38,7 @@ def update_group(db: Session, group_id: int, name: str, user_id: int = 1) -> mod
 
 
 # 그룹을 삭제하면 소속됐던 종목들은 미분류(group_id=None) 상태로 돌아간다
-def delete_group(db: Session, group_id: int, user_id: int = 1) -> None:
+def delete_group(db: Session, group_id: int, user_id: int) -> None:
     group = (
         db.query(models.HoldingGroup)
         .filter(models.HoldingGroup.id == group_id, models.HoldingGroup.user_id == user_id)

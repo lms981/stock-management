@@ -48,7 +48,7 @@ class HoldingGroup(Base):
     __tablename__ = "holding_groups"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     name = Column(String, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -95,6 +95,9 @@ class User(Base):
     cash_krw_group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)
     cash_usd_group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)
 
+    # 마지막으로 토스 동기화(자동/수동 공통)가 성공한 시각 - Admin 페이지에서 유저별 상태 확인용
+    last_toss_sync_at = Column(DateTime, nullable=True)
+
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 class SymbolClassification(Base):
@@ -114,7 +117,7 @@ class ExchangeHistory(Base):
     __tablename__ = "exchange_histories"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     from_currency = Column(String(10), nullable=False) # KRW
     to_currency = Column(String(10), nullable=False)   # USD
     from_amount = Column(Float, nullable=False)        # 사용 금액
@@ -127,7 +130,7 @@ class DividendHistory(Base):
     __tablename__ = "dividend_histories"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     symbol = Column(String, index=True, nullable=False)
     name = Column(String, nullable=True)
     amount = Column(Float, nullable=False)          # 실수령 배당금
@@ -160,7 +163,7 @@ class RebalanceTarget(Base):
     __tablename__ = "rebalance_targets"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     symbol = Column(String, nullable=False)
     target_weight_pct = Column(Float, nullable=False)  # 0~100
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -171,7 +174,7 @@ class RebalanceRun(Base):
     __tablename__ = "rebalance_runs"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     executed_at = Column(DateTime, default=datetime.datetime.utcnow)
     mode = Column(String, nullable=False)     # NOTIFY_ONLY, AUTO (실행 당시 모드)
     trigger = Column(String, nullable=False)  # SCHEDULED, MANUAL
@@ -184,7 +187,7 @@ class AutoBuyPlan(Base):
     __tablename__ = "auto_buy_plans"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     symbol = Column(String, nullable=False)
     name = Column(String, nullable=True)
     buy_mode = Column(String, nullable=False)          # AMOUNT(금액/소수점), QUANTITY(수량/정수주)
@@ -201,12 +204,25 @@ class AutoBuyPlan(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
+# 총자산 추이 그래프용 일별 스냅샷 (하루 1회, 스케줄러가 자동으로 기록)
+class PortfolioSnapshot(Base):
+    __tablename__ = "portfolio_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False)
+    date = Column(String, index=True, nullable=False)  # "YYYY-MM-DD" (KST), 하루 최대 1건
+    total_value_krw = Column(Float, nullable=False)   # 주식 평가금액 + 현금 (원화 환산)
+    assets_value_krw = Column(Float, nullable=False)
+    cash_value_krw = Column(Float, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
 # 자동매수 실행 이력
 class AutoBuyRun(Base):
     __tablename__ = "auto_buy_runs"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, index=True, nullable=False, default=1)
+    user_id = Column(Integer, index=True, nullable=False)
     plan_id = Column(Integer, index=True, nullable=False)
     symbol = Column(String, nullable=True)       # 실행 당시 종목코드 (플랜이 나중에 삭제돼도 이력에서 종목을 알 수 있도록 스냅샷)
     executed_at = Column(DateTime, default=datetime.datetime.utcnow)

@@ -1,3 +1,4 @@
+import datetime
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from typing import List, Optional
@@ -64,7 +65,7 @@ def _to_summary(
 
 
 # 1. 토스 API 동기화 및 DB 업데이트 함수
-async def db_sync_toss_portfolio(db: Session, user_id: int = 1, manager: Optional[TossTokenManager] = None):
+async def db_sync_toss_portfolio(db: Session, user_id: int, manager: Optional[TossTokenManager] = None):
     toss_result = await sync_toss_portfolio(manager=manager)
 
     if toss_result.get("status") != "SUCCESS":
@@ -121,13 +122,14 @@ async def db_sync_toss_portfolio(db: Session, user_id: int = 1, manager: Optiona
             )
             db.add(new_asset)
 
+    db.query(models.User).filter(models.User.id == user_id).update({"last_toss_sync_at": datetime.datetime.utcnow()})
     db.commit()
 
     return {"status": "SUCCESS", "message": "동기화 완료"}
 
 
 # 2. 수동 자산 추가 - 오직 manual_ 필드만 갱신
-async def create_manual_asset(db: Session, asset_data: schemas.ManualAssetCreate, user_id: int = 1) -> schemas.AssetSummaryResponse:
+async def create_manual_asset(db: Session, asset_data: schemas.ManualAssetCreate, user_id: int) -> schemas.AssetSummaryResponse:
     existing_asset = db.query(models.Asset).filter(
         models.Asset.user_id == user_id,
         models.Asset.symbol == asset_data.symbol
@@ -240,7 +242,7 @@ async def reduce_manual_asset(db: Session, user_id: int, symbol: str, reduce_qty
 
 
 # 4. 전체 자산 목록 조회 (원화 환산 + 종목 분류 + 사용자 정의 그룹 포함)
-async def get_user_assets(db: Session, user_id: int = 1) -> List[schemas.AssetSummaryResponse]:
+async def get_user_assets(db: Session, user_id: int) -> List[schemas.AssetSummaryResponse]:
     assets = db.query(models.Asset).filter(models.Asset.user_id == user_id).all()
     rate, _ = await fx_service.get_usd_krw_rate()
     classifications = {

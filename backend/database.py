@@ -58,6 +58,7 @@ def run_startup_migrations():
             "cash_usd_group_id": "INTEGER",
             "keycloak_sub": "VARCHAR",
             "created_at": "TIMESTAMP",
+            "last_toss_sync_at": "TIMESTAMP",
         },
         "assets": {
             "group_id": "INTEGER",

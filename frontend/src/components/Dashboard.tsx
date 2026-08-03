@@ -6,6 +6,7 @@ import {
   getExchangeHistory,
   getUsdKrwRate,
   getDailyProfitLoss,
+  getPortfolioSnapshots,
   type AssetSummary,
   type UserBalance,
   type ExchangeRateInfo,
@@ -15,7 +16,6 @@ import {
 import PortfolioChart from './PortfolioChart';
 import MiniDonutChart from './MiniDonutChart';
 import MarketIndices from './MarketIndices';
-import AiPortfolioAnalysis from './AiPortfolioAnalysis';
 import { getPollingIntervalMs } from '../pollingInterval';
 
 const formatKRW = (value: number) => `${value < 0 ? '-' : ''}₩${Math.trunc(Math.abs(value)).toLocaleString()}`;
@@ -27,7 +27,8 @@ const StatTile: React.FC<{
   icon: React.ReactNode;
   tone?: 'default' | 'up' | 'down';
   muted?: boolean;
-}> = ({ label, value, icon, tone = 'default', muted = false }) => {
+  badge?: React.ReactNode;
+}> = ({ label, value, icon, tone = 'default', muted = false, badge }) => {
   const toneClass =
     tone === 'up' ? 'text-red-500 dark:text-red-400' : tone === 'down' ? 'text-blue-500 dark:text-blue-400' : 'text-gray-900 dark:text-gray-100';
 
@@ -36,6 +37,7 @@ const StatTile: React.FC<{
       <div>
         <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">{label}</p>
         <p className={`text-2xl font-semibold tracking-tight ${muted ? 'text-gray-400 dark:text-gray-500' : toneClass}`}>{value}</p>
+        {badge && <div className="mt-1">{badge}</div>}
       </div>
       <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
         {icon}
@@ -50,6 +52,7 @@ const Dashboard: React.FC = () => {
   const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
   const [history, setHistory] = useState<ExchangeHistoryEntry[]>([]);
   const [dailyProfitLoss, setDailyProfitLoss] = useState<DailyProfitLoss | null>(null);
+  const [monthAgoValueKrw, setMonthAgoValueKrw] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,6 +86,13 @@ const Dashboard: React.FC = () => {
     if (ms <= 0) return;
     const interval = setInterval(() => fetchAll(true), ms);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    // 스냅샷은 하루 1회만 쌓여서, 31일치를 요청하면 [0]번째가 대략 한 달 전 값
+    getPortfolioSnapshots(31)
+      .then(rows => setMonthAgoValueKrw(rows.length > 0 ? rows[0].totalValueKrw : null))
+      .catch(() => setMonthAgoValueKrw(null));
   }, []);
 
   const summary = useMemo(() => {
@@ -140,6 +150,11 @@ const Dashboard: React.FC = () => {
     ? dailyProfitLoss.amountKrw + dailyProfitLoss.amountUsd * (rate?.rate ?? 0)
     : null;
 
+  // 약 1개월 전 스냅샷 대비 총자산 변화 (스냅샷이 하루 1건씩만 쌓이므로 아직 데이터가 없으면 배지를 안 보여줌)
+  const monthChangeKrw = monthAgoValueKrw != null ? summary.totalAssets - monthAgoValueKrw : null;
+  const monthChangeRate =
+    monthChangeKrw != null && monthAgoValueKrw ? (monthChangeKrw / monthAgoValueKrw) * 100 : null;
+
   const chartData = useMemo(
     () =>
       assets.map(a => ({
@@ -171,7 +186,20 @@ const Dashboard: React.FC = () => {
       {!loading && !error && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <StatTile label="총 자산 (주식 + 현금)" value={formatKRW(summary.totalAssets)} icon={<Wallet size={18} />} />
+            <StatTile
+              label="총 자산 (주식 + 현금)"
+              value={formatKRW(summary.totalAssets)}
+              icon={<Wallet size={18} />}
+              badge={
+                monthChangeKrw != null && monthChangeRate != null ? (
+                  <span className={`text-xs font-medium ${monthChangeKrw >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                    {monthChangeKrw >= 0 ? '+' : ''}
+                    {formatKRW(monthChangeKrw)} ({monthChangeRate >= 0 ? '+' : ''}
+                    {monthChangeRate.toFixed(1)}%) · 1개월 전 대비
+                  </span>
+                ) : undefined
+              }
+            />
             <StatTile label="보유 현금 (KRW)" value={formatKRW(balance?.krw_balance ?? 0)} icon={<Banknote size={18} />} />
             <StatTile label="보유 현금 (USD)" value={formatUSD(balance?.usd_balance ?? 0)} icon={<Banknote size={18} />} />
           </div>
@@ -259,7 +287,6 @@ const Dashboard: React.FC = () => {
           </div>
 
           <MarketIndices />
-          <AiPortfolioAnalysis />
         </>
       )}
     </div>

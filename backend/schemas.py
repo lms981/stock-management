@@ -220,6 +220,10 @@ class AdminUserResponse(BaseModel):
     email: str
     createdAt: Optional[datetime] = None
     hasTossCredentials: bool
+    lastTossSyncAt: Optional[datetime] = None
+    rebalanceMode: str  # OFF, NOTIFY_ONLY, AUTO
+    autoBuyEnabledCount: int
+    autoBuyTotalCount: int
 
 # 사용자별 토스 API 키 등록 요청 타입 (서버에 암호화되어 저장됨)
 class TossCredentialsUpdate(BaseModel):
@@ -378,3 +382,10 @@ class AutoBuyRunEntry(BaseModel):
     trigger: str
     status: str
     details: List[dict]
+
+
+class PortfolioSnapshotEntry(BaseModel):
+    date: str  # "YYYY-MM-DD" (KST)
+    totalValueKrw: float
+    assetsValueKrw: float
+    cashValueKrw: float
