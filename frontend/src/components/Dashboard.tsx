@@ -72,14 +72,17 @@ const RateDisplay: React.FC<{
   }
 
   return (
-    <span className="flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">
-      1 USD = ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })} 기준으로 환산
+    <span className="flex items-center gap-1 sm:gap-1.5 text-xs text-gray-400 dark:text-gray-500 shrink-0 whitespace-nowrap">
+      <span className="hidden sm:inline">1 USD = </span>
+      ₩{rate.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+      <span className="hidden sm:inline"> 기준으로 환산</span>
       {rate.isManualOverride && (
         <span
           className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400"
           title="오늘 하루만 적용돼요. 내일 실시간 환율을 받아오면 자동으로 원래대로 돌아가요."
         >
-          수동 설정
+          <span className="sm:hidden">수동</span>
+          <span className="hidden sm:inline">수동 설정</span>
         </span>
       )}
       <button
@@ -350,10 +353,10 @@ const Dashboard: React.FC = () => {
           </div>
 
           <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-2">
-                <PieChart size={18} className="text-blue-600 dark:text-blue-400" />
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">포트폴리오 구성</h3>
+            <div className="flex items-center justify-between gap-2 mb-6">
+              <div className="flex items-center gap-2 min-w-0">
+                <PieChart size={18} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">포트폴리오 구성</h3>
               </div>
               {rate && <RateDisplay rate={rate} onSave={handleSaveRate} onClear={handleClearRate} />}
             </div>
