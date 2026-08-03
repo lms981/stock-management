@@ -50,6 +50,7 @@ def run_startup_migrations():
             "rebalance_trade_cap_krw": "FLOAT",
             "rebalance_schedule_time": "VARCHAR",
             "rebalance_interval_months": "INTEGER DEFAULT 1",
+            "rebalance_split_fee_free": "BOOLEAN DEFAULT FALSE",
             "rebalance_last_run_date": "VARCHAR",
             "slack_webhook_url_encrypted": "VARCHAR",
             "nasdaq_proxy_symbol": "VARCHAR DEFAULT 'QQQM'",

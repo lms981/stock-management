@@ -84,6 +84,7 @@ class User(Base):
     rebalance_trade_cap_krw = Column(Float, nullable=True)       # AUTO 모드 1회 총 거래금액 상한 (원화 환산)
     rebalance_schedule_time = Column(String, nullable=True)      # "HH:MM" (KST). null이면 자동 스케줄 비활성
     rebalance_interval_months = Column(Integer, default=1)       # N개월마다 실행 (1=매월, 3=분기 등)
+    rebalance_split_fee_free = Column(Boolean, default=False)    # 해외주식 매수/매도를 9.9달러 이하로 분할해서 수수료 절감
     rebalance_last_run_date = Column(String, nullable=True)      # "YYYY-MM-DD" 마지막 실행일 (주기 계산 기준 + 중복 실행 방지)
     slack_webhook_url_encrypted = Column(String, nullable=True)  # security.encrypt_value 로 암호화
 

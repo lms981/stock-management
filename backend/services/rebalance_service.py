@@ -1,4 +1,5 @@
 # services/rebalance_service.py
+import asyncio
 import json
 import math
 import logging
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 import models
 import security
 from services import fx_service, slack_service
+from services.autobuy_service import split_amount, ORDER_CALL_DELAY_SECONDS
 from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_sellable_quantity
 
 logger = logging.getLogger(__name__)
@@ -105,6 +107,26 @@ def _order_quantity_str(value: float, allow_fraction: bool) -> Optional[str]:
     return str(qty) if qty > 0 else None
 
 
+# 분할된 여러 주문(payloads)을 순서대로 넣고(호출 사이 딜레이 포함) 결과를 요약해서 돌려준다.
+async def _submit_order_group(account_seq: int, payloads: List[Dict[str, Any]], manager: Optional[TossTokenManager]) -> Dict[str, Any]:
+    order_ids: List[str] = []
+    last_error: Optional[str] = None
+    for i, payload in enumerate(payloads):
+        try:
+            result = await create_order(account_seq, payload, manager=manager)
+            if result.get("status") == "ERROR":
+                last_error = result.get("message", "주문 실패")
+            else:
+                order_id = result.get("result", {}).get("orderId")
+                if order_id:
+                    order_ids.append(order_id)
+        except Exception as e:
+            last_error = str(e)
+        if i < len(payloads) - 1:
+            await asyncio.sleep(ORDER_CALL_DELAY_SECONDS)
+    return {"orderIds": order_ids, "error": last_error, "total": len(payloads)}
+
+
 async def execute_plan(
     db: Session,
     user: models.User,
@@ -132,16 +154,25 @@ async def execute_plan(
 
                 try:
                     is_usd = item["currency"] == "USD"
+                    # 분할(9.9달러 이하) 매수/매도는 해외주식에만 의미가 있음 (국내는 소수점 거래 자체가 없음)
+                    use_split = is_usd and bool(user.rebalance_split_fee_free)
+
                     if item["action"] == "BUY":
                         if is_usd:
                             amount = round(item["tradeValueKrw"] / rate, 2)
-                            payload = {"symbol": item["symbol"], "side": "BUY", "orderType": "MARKET", "orderAmount": str(amount)}
+                            amounts = split_amount(amount) if use_split else [amount]
+                            payloads = [
+                                {"symbol": item["symbol"], "side": "BUY", "orderType": "MARKET", "orderAmount": str(a)}
+                                for a in amounts
+                                if a > 0
+                            ]
                         else:
                             qty_str = _order_quantity_str(item["tradeValueKrw"] / item["lastPrice"], allow_fraction=False)
-                            if not qty_str:
-                                item["result"] = "SKIPPED_ZERO_QTY"
-                                continue
-                            payload = {"symbol": item["symbol"], "side": "BUY", "orderType": "MARKET", "quantity": qty_str}
+                            payloads = (
+                                [{"symbol": item["symbol"], "side": "BUY", "orderType": "MARKET", "quantity": qty_str}]
+                                if qty_str
+                                else []
+                            )
                     else:  # SELL - 매도 가능 수량을 실시간으로 다시 확인해서 절대 초과 매도하지 않는다
                         sellable_result = await get_sellable_quantity(account_seq, item["symbol"], manager=manager)
                         sellable_qty = (
@@ -149,18 +180,34 @@ async def execute_plan(
                             if sellable_result.get("status") != "ERROR" else 0.0
                         )
                         raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
-                        qty_str = _order_quantity_str(raw_qty, allow_fraction=is_usd)
-                        if not qty_str:
-                            item["result"] = "SKIPPED_ZERO_QTY"
-                            continue
-                        payload = {"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str}
+                        if use_split:
+                            value_chunks = split_amount(raw_qty * item["lastPrice"])
+                            payloads = []
+                            for chunk_value in value_chunks:
+                                qty_str = _order_quantity_str(chunk_value / item["lastPrice"], allow_fraction=True)
+                                if qty_str:
+                                    payloads.append({"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str})
+                        else:
+                            qty_str = _order_quantity_str(raw_qty, allow_fraction=is_usd)
+                            payloads = (
+                                [{"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str}]
+                                if qty_str
+                                else []
+                            )
 
-                    result = await create_order(account_seq, payload, manager=manager)
-                    if result.get("status") == "ERROR":
-                        item["error"] = result.get("message", "주문 실패")
-                    else:
-                        item["orderId"] = result.get("result", {}).get("orderId")
+                    if not payloads:
+                        item["result"] = "SKIPPED_ZERO_QTY"
+                        continue
+
+                    outcome = await _submit_order_group(account_seq, payloads, manager)
+                    if outcome["orderIds"]:
+                        item["orderId"] = outcome["orderIds"][0]
                         running_total += item["tradeValueKrw"]
+                        if len(outcome["orderIds"]) < outcome["total"]:
+                            partial_note = f"분할 주문 {outcome['total']}건 중 {len(outcome['orderIds'])}건만 체결됨"
+                            item["note"] = f"{item['note']} · {partial_note}" if item.get("note") else partial_note
+                    else:
+                        item["error"] = outcome["error"] or "주문 실패"
                 except Exception as e:  # 개별 종목 실패는 나머지 실행을 막지 않는다
                     logger.error(f"[Rebalance] {item['symbol']} 주문 처리 중 예외: {e}")
                     item["error"] = str(e)

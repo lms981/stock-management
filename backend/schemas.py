@@ -308,6 +308,7 @@ class RebalanceSettingsResponse(BaseModel):
     tradeCapKrw: Optional[float] = None
     scheduleTime: Optional[str] = None  # "HH:MM" (KST)
     intervalMonths: int = 1             # N개월마다 실행 (1=매월, 3=분기 등)
+    splitFeeFree: bool = False          # 해외주식 매수/매도를 9.9달러 이하로 분할해서 수수료 절감
     hasSlackWebhook: bool
 
 class RebalanceSettingsUpdate(BaseModel):
@@ -317,6 +318,7 @@ class RebalanceSettingsUpdate(BaseModel):
     tradeCapKrw: Optional[float] = Field(None, ge=0)
     scheduleTime: Optional[str] = Field(None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
     intervalMonths: Optional[int] = Field(None, ge=1, le=24)
+    splitFeeFree: Optional[bool] = None
     slackWebhookUrl: Optional[str] = None  # 빈 문자열이면 연동 해제
 
 # 리밸런싱 실행 이력 - details는 DB에 JSON 문자열로 저장되어 있어 라우터에서 json.loads 후 채워 넣는다

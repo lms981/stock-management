@@ -625,6 +625,7 @@ export interface RebalanceSettings {
   tradeCapKrw: number | null;
   scheduleTime: string | null; // "HH:MM"
   intervalMonths: number; // N개월마다 실행 (1=매월, 3=분기 등)
+  splitFeeFree: boolean; // 해외주식 매수/매도를 9.9달러 이하로 분할해서 수수료 절감
   hasSlackWebhook: boolean;
 }
 
@@ -635,6 +636,7 @@ export interface RebalanceSettingsInput {
   tradeCapKrw?: number;
   scheduleTime?: string;
   intervalMonths?: number;
+  splitFeeFree?: boolean;
   slackWebhookUrl?: string; // 빈 문자열이면 연동 해제
 }
 

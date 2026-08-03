@@ -1,4 +1,5 @@
 # services/autobuy_service.py
+import asyncio
 import calendar
 import json
 import logging
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 KST_OFFSET = datetime.timedelta(hours=9)
 FEE_FREE_THRESHOLD_USD = 9.9  # 이 금액 이하 해외주식 소수점 주문은 수수료 무료 (토스증권 정책)
+ORDER_CALL_DELAY_SECONDS = 0.35  # 분할 주문을 연속으로 쏠 때 토스 API rate limit(429) 방지용 간격
 
 
 def _today_kst() -> datetime.date:
@@ -148,10 +150,12 @@ async def execute_plan(
 
     if plan.buy_mode == "AMOUNT":
         amounts = split_amount(plan.amount_usd) if plan.split_fee_free else [round(plan.amount_usd, 2)]
-        for amount in amounts:
+        for i, amount in enumerate(amounts):
             payload = {"symbol": plan.symbol, "side": "BUY", "orderType": "MARKET", "orderAmount": str(amount)}
             result = await create_order(account_seq, payload, manager=manager)
             _record_order_result(items, {"amount": amount}, result)
+            if i < len(amounts) - 1:
+                await asyncio.sleep(ORDER_CALL_DELAY_SECONDS)
     else:  # QUANTITY
         qty = plan.quantity
         qty_str = str(int(qty)) if qty == int(qty) else str(qty)

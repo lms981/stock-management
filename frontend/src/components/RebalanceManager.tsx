@@ -58,6 +58,7 @@ const RebalanceManager: React.FC = () => {
   const [tradeCapKrw, setTradeCapKrw] = useState('');
   const [scheduleTime, setScheduleTime] = useState('');
   const [intervalMonths, setIntervalMonths] = useState('1');
+  const [splitFeeFree, setSplitFeeFree] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
@@ -94,6 +95,7 @@ const RebalanceManager: React.FC = () => {
       setTradeCapKrw(res.tradeCapKrw != null ? String(res.tradeCapKrw) : '');
       setScheduleTime(res.scheduleTime ?? '');
       setIntervalMonths(String(res.intervalMonths));
+      setSplitFeeFree(res.splitFeeFree);
     });
   };
 
@@ -146,6 +148,7 @@ const RebalanceManager: React.FC = () => {
         tradeCapKrw: tradeCapKrw ? Number(tradeCapKrw) : undefined,
         scheduleTime: scheduleTime || undefined,
         intervalMonths: Number(intervalMonths),
+        splitFeeFree,
       });
       setSettings(updated);
       setSettingsMessage('저장했습니다.');
@@ -288,6 +291,13 @@ const RebalanceManager: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {mode === 'AUTO' && (
+            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input type="checkbox" checked={splitFeeFree} onChange={e => setSplitFeeFree(e.target.checked)} />
+              해외주식 매수/매도를 9.9달러 이하로 분할 (수수료 절감)
+            </label>
+          )}
 
           {settings && !settings.hasSlackWebhook && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 text-xs">
