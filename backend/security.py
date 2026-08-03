@@ -27,12 +27,16 @@ def decrypt_value(cipher_text: str) -> Optional[str]:
 
 # ---- Keycloak 액세스 토큰 검증 ----
 # 로그인/토큰 발급은 Keycloak이 전담하고, 여기서는 Keycloak의 공개키(JWKS)로 서명만 검증한다.
-KEYCLOAK_URL = os.getenv("KEYCLOAK_URL", "http://172.30.1.30:8180")
+# KEYCLOAK_URL은 콤마로 여러 개 등록 가능 (예: LAN IP + Tailscale IP) - 브라우저가 어느 주소로
+# Keycloak에 로그인했든(그 주소가 토큰의 issuer가 됨) 등록된 주소 중 하나면 정상 토큰으로 인정한다.
+# JWKS(공개키) 조회 자체는 항상 첫 번째 주소로 하는데, 이건 백엔드 컨테이너 -> Keycloak 서버 간
+# 통신이라 브라우저가 어디서 접속했는지와 무관하게 항상 같은(가장 안정적으로 닿는) 주소면 됨.
+KEYCLOAK_URLS = [u.strip() for u in os.getenv("KEYCLOAK_URL", "http://172.30.1.30:8180").split(",") if u.strip()]
 KEYCLOAK_REALM = os.getenv("KEYCLOAK_REALM", "portfolio-engine")
 KEYCLOAK_CLIENT_ID = os.getenv("KEYCLOAK_CLIENT_ID", "portfolio-engine-frontend")
-KEYCLOAK_ISSUER = f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}"
+KEYCLOAK_ISSUERS = {f"{url}/realms/{KEYCLOAK_REALM}" for url in KEYCLOAK_URLS}
 
-_jwk_client = jwt.PyJWKClient(f"{KEYCLOAK_ISSUER}/protocol/openid-connect/certs")
+_jwk_client = jwt.PyJWKClient(f"{KEYCLOAK_URLS[0]}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/certs")
 
 
 def decode_access_token(token: str) -> Optional[dict[str, Any]]:
@@ -44,10 +48,11 @@ def decode_access_token(token: str) -> Optional[dict[str, Any]]:
             token,
             signing_key.key,
             algorithms=["RS256"],
-            issuer=KEYCLOAK_ISSUER,
-            options={"verify_aud": False},
+            options={"verify_aud": False, "verify_iss": False},
             leeway=60,  # 백엔드와 Keycloak 서버 간 시계 오차 허용 (iat/exp 검증 시)
         )
+        if claims.get("iss") not in KEYCLOAK_ISSUERS:
+            return None
         if claims.get("azp") != KEYCLOAK_CLIENT_ID:
             return None
         return claims
