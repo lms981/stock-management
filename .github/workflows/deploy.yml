@@ -17,15 +17,17 @@ jobs:
       - name: Build backend image
         run: docker build -t stock-backend-image:latest ./backend
 
-      # 프론트가 브라우저에서 직접 호출할 주소는 SERVER_IP(SSH용 공개 IP)가 아니라
-      # LAN 사설 IP를 써야 함 - 접속하는 PC들이 전부 같은 폐쇄망(LAN) 안에 있기 때문.
-      # 공개 IP를 쓰면 포트포워딩이 안 돼있어서 ERR_CONNECTION_REFUSED가 남.
+      # 프론트가 브라우저에서 직접 호출할 백엔드/Keycloak 주소는 집 LAN 사설 IP가 아니라
+      # Tailscale 주소(100.x.x.x)를 씀 - 집 안/밖 어디서든 Tailscale만 켜져 있으면 동일하게 붙기 때문
+      # (LAN IP를 쓰면 본가 등 외부에서 ERR_CONNECTION_REFUSED가 남).
       - name: Build frontend image
         env:
-          BACKEND_LAN_URL: http://172.30.1.30:18080/api/v1
+          BACKEND_TS_URL: http://100.67.37.77:18080/api/v1
+          KEYCLOAK_TS_URL: http://100.67.37.77:8180
         run: |
           docker build -t stock-frontend-image:latest \
-            --build-arg VITE_API_BASE_URL=$BACKEND_LAN_URL \
+            --build-arg VITE_API_BASE_URL=$BACKEND_TS_URL \
+            --build-arg VITE_KEYCLOAK_URL=$KEYCLOAK_TS_URL \
             ./frontend
 
       - name: Save & compress images
