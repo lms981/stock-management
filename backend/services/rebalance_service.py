@@ -55,6 +55,28 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
 
     plan: List[Dict[str, Any]] = []
     for target in targets:
+        # "CASH"는 실제 종목이 아니라 현금 비중을 보여주기/맞추기 위한 예약 심볼 - 매수/매도 대상이 아니라
+        # 항상 action=NONE으로 정보성 표시만 한다 (드리프트/목표 비중 합계 검증용).
+        if target.symbol == "CASH":
+            cash_weight_pct = (cash_value_krw / total_value_krw * 100) if total_value_krw > 0 else 0.0
+            plan.append({
+                "symbol": "CASH",
+                "name": "현금",
+                "currency": None,
+                "lastPrice": None,
+                "tossQuantity": 0.0,
+                "currentWeightPct": round(cash_weight_pct, 2),
+                "targetWeightPct": target.target_weight_pct,
+                "driftPct": round(cash_weight_pct - target.target_weight_pct, 2),
+                "action": "NONE",
+                "tradeValueKrw": 0.0,
+                "note": None,
+                "estimatedQuantity": None,
+                "estimatedFeeKrw": None,
+                "tradeValueUsd": None,
+            })
+            continue
+
         info = asset_info.get(target.symbol, {
             "name": None, "currency": None, "lastPrice": None,
             "tossQuantity": 0.0, "tossValueKrw": 0.0, "valueKrw": 0.0,
@@ -106,8 +128,10 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
         # 해외주식 매수/매도 예상 수수료 - 9.9달러 이하(분할 옵션을 켰거나 애초에 소액)면 무료, 아니면 0.1%
         # 국내주식은 이 정책 대상이 아니라 항상 None (수수료 미표시)
         item["estimatedFeeKrw"] = None
+        item["tradeValueUsd"] = None
         if item["action"] in ("BUY", "SELL") and info["currency"] == "USD" and rate:
             usd_amount = item["tradeValueKrw"] / rate
+            item["tradeValueUsd"] = round(usd_amount, 2)
             fee_free = bool(user.rebalance_split_fee_free) or usd_amount <= FEE_FREE_THRESHOLD_USD
             item["estimatedFeeKrw"] = 0.0 if fee_free else round(item["tradeValueKrw"] * FEE_RATE, 2)
 
@@ -153,7 +177,9 @@ async def execute_plan(
     trigger: str,
 ) -> models.RebalanceRun:
     actionable = [item for item in plan if item["action"] in ("BUY", "SELL")]
-    actionable.sort(key=lambda item: abs(item["driftPct"]), reverse=True)
+    # 매도를 먼저 처리해 현금을 확보한 뒤 매수해야 매수 가능 금액 부족을 피할 수 있어서,
+    # SELL을 항상 앞에 두고 그 안에서는 드리프트가 큰 순서로 정렬한다.
+    actionable.sort(key=lambda item: (0 if item["action"] == "SELL" else 1, -abs(item["driftPct"])))
 
     if mode == "AUTO" and actionable:
         rate, _ = await fx_service.get_usd_krw_rate()
@@ -196,7 +222,13 @@ async def execute_plan(
                             float(sellable_result.get("result", {}).get("sellableQuantity", 0))
                             if sellable_result.get("status") != "ERROR" else 0.0
                         )
-                        raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
+                        if item["targetWeightPct"] == 0:
+                            # 목표 비중 0%(완전 청산)면 금액→수량 환산의 반올림 오차로 실제 매도가능수량을
+                            # 살짝 초과해 "매도 가능 수량 부족" 에러가 나는 걸 피하기 위해, 계산값 대신
+                            # 매도가능수량 그대로 전량매도한다.
+                            raw_qty = min(sellable_qty, item["tossQuantity"])
+                        else:
+                            raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
                         if use_split:
                             value_chunks = split_amount(raw_qty * item["lastPrice"])
                             payloads = []

@@ -615,6 +615,7 @@ export interface RebalanceTarget {
   driftPct: number;
   action: 'NONE' | 'BUY' | 'SELL';
   tradeValueKrw: number;
+  tradeValueUsd: number | null;
   estimatedQuantity: number | null;
   estimatedFeeKrw: number | null;
   note: string | null;

@@ -308,6 +308,7 @@ class RebalanceTargetResponse(BaseModel):
     driftPct: float
     action: str  # NONE, BUY, SELL
     tradeValueKrw: float
+    tradeValueUsd: Optional[float] = None  # 해외주식 매수/매도만 계산됨 (국내주식은 None)
     estimatedQuantity: Optional[float] = None
     estimatedFeeKrw: Optional[float] = None  # 해외주식만 계산됨 (국내주식은 None)
     note: Optional[str] = None

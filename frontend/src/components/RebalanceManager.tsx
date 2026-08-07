@@ -10,12 +10,14 @@ import {
   getRebalanceRuns,
   deleteRebalanceRun,
   getAssets,
+  getExchangeBalance,
   type RebalanceTarget,
   type RebalanceSettings,
   type RebalanceMode,
   type RebalanceScope,
   type RebalanceRunEntry,
   type AssetSummary,
+  type UserBalance,
 } from '../api';
 import SymbolAutocompleteInput from './SymbolAutocompleteInput';
 import Pagination from './Pagination';
@@ -41,7 +43,8 @@ const formatEstimatedTrade = (t: RebalanceTarget) => {
         ? `${t.estimatedQuantity.toFixed(4).replace(/\.?0+$/, '')}주 · `
         : `${Math.trunc(t.estimatedQuantity).toLocaleString()}주 · `;
   }
-  return `${actionLabel} ${qtyLabel}₩${Math.trunc(t.tradeValueKrw).toLocaleString()}`;
+  const usdLabel = t.tradeValueUsd != null ? `$${t.tradeValueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })} · ` : '';
+  return `${actionLabel} ${qtyLabel}${usdLabel}₩${Math.trunc(t.tradeValueKrw).toLocaleString()}`;
 };
 
 const formatEstimatedFee = (t: RebalanceTarget) => {
@@ -90,6 +93,9 @@ const RebalanceManager: React.FC = () => {
 
   // 종목코드 자동완성용 - 새 API 호출 없이 보유 종목(My Stocks) 목록만 SymbolAutocompleteInput에 전달
   const [heldAssets, setHeldAssets] = useState<AssetSummary[]>([]);
+
+  // 매수 예상 금액이 실제 매수가능금액을 넘는지 가늠할 수 있게 토스 잔액을 같이 보여준다
+  const [balance, setBalance] = useState<UserBalance | null>(null);
 
   // 지금 확인하기
   const [confirming, setConfirming] = useState(false);
@@ -151,6 +157,7 @@ const RebalanceManager: React.FC = () => {
     fetchTargets();
     fetchRuns();
     getAssets().then(setHeldAssets).catch(() => {});
+    getExchangeBalance().then(setBalance).catch(() => {});
   }, []);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -178,6 +185,9 @@ const RebalanceManager: React.FC = () => {
   };
 
   const handleAddRow = () => setTargetRows(rows => [...rows, { symbol: '', targetWeightPct: '' }]);
+  const hasCashRow = targetRows.some(r => r.symbol.trim().toUpperCase() === 'CASH');
+  const handleAddCashRow = () =>
+    setTargetRows(rows => (rows.some(r => r.symbol.trim().toUpperCase() === 'CASH') ? rows : [...rows, { symbol: 'CASH', targetWeightPct: '' }]));
   const handleRemoveRow = (idx: number) => setTargetRows(rows => rows.filter((_, i) => i !== idx));
   const handleRowChange = (idx: number, field: keyof TargetRow, value: string) =>
     setTargetRows(rows => rows.map((row, i) => (i === idx ? { ...row, [field]: value } : row)));
@@ -344,7 +354,14 @@ const RebalanceManager: React.FC = () => {
 
       {/* 목표 비중 */}
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
-        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">종목별 목표 비중</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">종목별 목표 비중</h3>
+          {balance && (
+            <span className="text-xs text-gray-400 dark:text-gray-500">
+              토스 잔액 · ₩{Math.trunc(balance.toss_krw_balance).toLocaleString()} · ${balance.toss_usd_balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            </span>
+          )}
+        </div>
 
         {targetsLoading ? (
           <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>
@@ -366,16 +383,21 @@ const RebalanceManager: React.FC = () => {
                 <tbody>
                   {targetRows.map((row, idx) => {
                     const known = targets.find(t => t.symbol === row.symbol.trim().toUpperCase());
+                    const isCash = row.symbol.trim().toUpperCase() === 'CASH';
                     return (
                       <tr key={idx} className="border-b border-gray-50 dark:border-gray-800/60">
                         <td className="px-2 py-2">
-                          <SymbolAutocompleteInput
-                            value={row.symbol}
-                            onChange={v => handleRowChange(idx, 'symbol', v)}
-                            assets={heldAssets}
-                            placeholder="AAPL"
-                            className={inputClass}
-                          />
+                          {isCash ? (
+                            <span className="inline-block px-2 py-2 text-gray-700 dark:text-gray-300 font-medium">현금</span>
+                          ) : (
+                            <SymbolAutocompleteInput
+                              value={row.symbol}
+                              onChange={v => handleRowChange(idx, 'symbol', v)}
+                              assets={heldAssets}
+                              placeholder="AAPL"
+                              className={inputClass}
+                            />
+                          )}
                         </td>
                         <td className="px-2 py-2">
                           <input
@@ -434,16 +456,21 @@ const RebalanceManager: React.FC = () => {
             <div className="md:hidden space-y-2">
               {targetRows.map((row, idx) => {
                 const known = targets.find(t => t.symbol === row.symbol.trim().toUpperCase());
+                const isCash = row.symbol.trim().toUpperCase() === 'CASH';
                 return (
                   <div key={idx} className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 space-y-2">
                     <div className="flex items-center gap-2">
-                      <SymbolAutocompleteInput
-                        value={row.symbol}
-                        onChange={v => handleRowChange(idx, 'symbol', v)}
-                        assets={heldAssets}
-                        placeholder="AAPL"
-                        className={`${inputClass} flex-1`}
-                      />
+                      {isCash ? (
+                        <span className="flex-1 px-2 py-2 text-gray-700 dark:text-gray-300 font-medium">현금</span>
+                      ) : (
+                        <SymbolAutocompleteInput
+                          value={row.symbol}
+                          onChange={v => handleRowChange(idx, 'symbol', v)}
+                          assets={heldAssets}
+                          placeholder="AAPL"
+                          className={`${inputClass} flex-1`}
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => handleRemoveRow(idx)}
@@ -508,13 +535,23 @@ const RebalanceManager: React.FC = () => {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleAddRow}
-              className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline"
-            >
-              <Plus size={14} /> 종목 추가
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <Plus size={14} /> 종목 추가
+              </button>
+              <button
+                type="button"
+                onClick={handleAddCashRow}
+                disabled={hasCashRow}
+                className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-40 disabled:no-underline"
+              >
+                <Plus size={14} /> 현금 목표 추가
+              </button>
+            </div>
 
             {targetsError && <p className="text-xs text-red-600 dark:text-red-400">{targetsError}</p>}
 
