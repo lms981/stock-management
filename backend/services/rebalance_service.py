@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 FEE_RATE = 0.001  # 9.9달러 초과 해외주식 매수/매도 수수료율 (매수/매도 동일, 사용자 확인값)
 
+# 매도 주문 직후 매수를 바로 쏘면 매도 체결/정산이 반영되기 전이라 매수가능금액이 아직 안 늘어나
+# "매수 가능 금액 부족"이 날 수 있어서, 매도 완료 후 다음 주문 전에 잠깐 대기한다 (경험적 값 - 필요시 조정).
+SELL_SETTLEMENT_DELAY_SECONDS = 2.0
+
 # 개별 종목의 리밸런싱 계산 결과 - action(NONE/BUY/SELL)과 필요 거래금액(원화)까지 포함하는 순수 계산 결과.
 # execute_plan()이 이 dict에 orderId/error/result 등을 덧붙여 그대로 로그에 저장한다.
 async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
@@ -140,10 +144,13 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
     return plan
 
 
-def _order_quantity_str(value: float, allow_fraction: bool) -> Optional[str]:
+def _order_quantity_str(value: float, allow_fraction: bool, round_down: bool = False) -> Optional[str]:
     if allow_fraction:
-        rounded = round(value, 4)
-        return str(rounded) if rounded > 0 else None
+        # round_down=True는 매도 가능 수량 등 "절대 넘으면 안 되는" 상한에 맞출 때 사용 - round()는
+        # 소수 4자리에서 올림될 수 있어(예: 0.83335 -> 0.8334) 실제 매도가능수량을 근소하게 초과해
+        # "매도 가능 수량 부족" 에러가 날 수 있으므로, 이 경우엔 반드시 내림한다.
+        qty = math.floor(value * 10000) / 10000 if round_down else round(value, 4)
+        return str(qty) if qty > 0 else None
     qty = math.floor(value)
     return str(qty) if qty > 0 else None
 
@@ -222,27 +229,36 @@ async def execute_plan(
                             float(sellable_result.get("result", {}).get("sellableQuantity", 0))
                             if sellable_result.get("status") != "ERROR" else 0.0
                         )
-                        if item["targetWeightPct"] == 0:
-                            # 목표 비중 0%(완전 청산)면 금액→수량 환산의 반올림 오차로 실제 매도가능수량을
-                            # 살짝 초과해 "매도 가능 수량 부족" 에러가 나는 걸 피하기 위해, 계산값 대신
-                            # 매도가능수량 그대로 전량매도한다.
-                            raw_qty = min(sellable_qty, item["tossQuantity"])
-                        else:
-                            raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
-                        if use_split:
-                            value_chunks = split_amount(raw_qty * item["lastPrice"])
-                            payloads = []
-                            for chunk_value in value_chunks:
-                                qty_str = _order_quantity_str(chunk_value / item["lastPrice"], allow_fraction=True)
-                                if qty_str:
-                                    payloads.append({"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str})
-                        else:
-                            qty_str = _order_quantity_str(raw_qty, allow_fraction=is_usd)
+                        # 목표 비중 0%(완전 청산)면 수량을 우리 쪽에서 반올림/내림 가공하지 않고 토스가
+                        # 알려준 매도가능수량을 그대로 써서 전량매도한다 (My Stock 전량매도 버튼과 동일 방식).
+                        # 가공하면 아주 미세한 잔량이 남아 "매도 가능 수량 부족"이나 "최소 잔여 주문 수량"
+                        # 오류가 날 수 있다. 분할매도(9.9달러 이하 무료 옵션)를 켠 경우는 여러 건으로 쪼개야 해서
+                        # 이 방식을 적용할 수 없어 기존 계산 방식을 그대로 쓴다.
+                        full_liquidation = item["targetWeightPct"] == 0 and item["tossQuantity"] >= sellable_qty and not use_split
+                        if full_liquidation:
+                            # 국내주식은 소수점 거래가 없으므로 정수 문자열로("10.0"이 아니라 "10")
+                            qty_str = (str(sellable_qty) if is_usd else str(int(sellable_qty))) if sellable_qty > 0 else None
                             payloads = (
                                 [{"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str}]
                                 if qty_str
                                 else []
                             )
+                        else:
+                            raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
+                            if use_split:
+                                value_chunks = split_amount(raw_qty * item["lastPrice"])
+                                payloads = []
+                                for chunk_value in value_chunks:
+                                    qty_str = _order_quantity_str(chunk_value / item["lastPrice"], allow_fraction=True, round_down=True)
+                                    if qty_str:
+                                        payloads.append({"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str})
+                            else:
+                                qty_str = _order_quantity_str(raw_qty, allow_fraction=is_usd, round_down=True)
+                                payloads = (
+                                    [{"symbol": item["symbol"], "side": "SELL", "orderType": "MARKET", "quantity": qty_str}]
+                                    if qty_str
+                                    else []
+                                )
 
                     if not payloads:
                         item["result"] = "SKIPPED_ZERO_QTY"
@@ -255,6 +271,8 @@ async def execute_plan(
                         if len(outcome["orderIds"]) < outcome["total"]:
                             partial_note = f"분할 주문 {outcome['total']}건 중 {len(outcome['orderIds'])}건만 체결됨"
                             item["note"] = f"{item['note']} · {partial_note}" if item.get("note") else partial_note
+                        if item["action"] == "SELL":
+                            await asyncio.sleep(SELL_SETTLEMENT_DELAY_SECONDS)
                     else:
                         item["error"] = outcome["error"] or "주문 실패"
                 except Exception as e:  # 개별 종목 실패는 나머지 실행을 막지 않는다
