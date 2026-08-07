@@ -46,6 +46,13 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
         }
         total_value_krw += value_krw
 
+    # My Stock 화면의 비중 계산과 맞추기 위해 현금도 분모에 포함한다 (scope에 따라 토스분만/전체 구분은 종목과 동일하게 적용).
+    if user.rebalance_scope == "ALL_ASSETS":
+        cash_value_krw = (user.krw_balance or 0.0) + (user.usd_balance or 0.0) * rate
+    else:
+        cash_value_krw = (user.toss_krw_balance or 0.0) + (user.toss_usd_balance or 0.0) * rate
+    total_value_krw += cash_value_krw
+
     plan: List[Dict[str, Any]] = []
     for target in targets:
         info = asset_info.get(target.symbol, {

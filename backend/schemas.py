@@ -133,6 +133,10 @@ class ExchangeHistoryResponse(BaseModel):
 class UserBalanceResponse(BaseModel):
     krw_balance: float
     usd_balance: float
+    toss_krw_balance: float
+    toss_usd_balance: float
+    manual_krw_balance: float
+    manual_usd_balance: float
     total_krw_deposit: float
     total_krw_withdraw: float
 

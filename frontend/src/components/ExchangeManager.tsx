@@ -94,8 +94,8 @@ const ExchangeManager: React.FC = () => {
       setBalance(b);
       setHistory(h);
       setLiveRate(r);
-      setCashKrwInput(String(b.krw_balance));
-      setCashUsdInput(String(b.usd_balance));
+      setCashKrwInput(String(b.manual_krw_balance));
+      setCashUsdInput(String(b.manual_usd_balance));
       if (!rateTouched) setRate(r.rate.toFixed(2));
     } catch (err) {
       setError(extractErrorMessage(err, '환전 정보를 불러오지 못했습니다.'));
@@ -205,7 +205,7 @@ const ExchangeManager: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">KRW 잔액</p>
+            <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">총 KRW 잔액</p>
             <p className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
               {balance ? formatByCurrency(balance.krw_balance, 'KRW') : '-'}
             </p>
@@ -216,7 +216,7 @@ const ExchangeManager: React.FC = () => {
         </div>
         <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">USD 잔액</p>
+            <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">총 USD 잔액</p>
             <p className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
               {balance ? formatByCurrency(balance.usd_balance, 'USD') : '-'}
             </p>
@@ -227,20 +227,53 @@ const ExchangeManager: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
-        <div className="flex items-center justify-between mb-1">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">보유 현금 설정</h3>
-          <button
-            type="button"
-            onClick={handleSyncCash}
-            disabled={syncingCash}
-            className="flex items-center gap-1 px-3 py-1 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 rounded-lg text-xs hover:bg-blue-100 dark:hover:bg-blue-900 transition disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={syncingCash ? 'animate-spin' : ''} />
-            {syncingCash ? '가져오는 중...' : '토스에서 현금 가져오기'}
-          </button>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs text-gray-400 dark:text-gray-500">토스 잔액</p>
+            <button
+              type="button"
+              onClick={handleSyncCash}
+              disabled={syncingCash}
+              className="flex items-center gap-1 px-2 py-0.5 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 rounded-lg text-xs hover:bg-blue-100 dark:hover:bg-blue-900 transition disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={syncingCash ? 'animate-spin' : ''} />
+              {syncingCash ? '가져오는 중...' : '토스에서 가져오기'}
+            </button>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-gray-500 dark:text-gray-400">KRW</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {balance ? formatByCurrency(balance.toss_krw_balance, 'KRW') : '-'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between mt-1.5">
+            <span className="text-sm text-gray-500 dark:text-gray-400">USD</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {balance ? formatByCurrency(balance.toss_usd_balance, 'USD') : '-'}
+            </span>
+          </div>
         </div>
-        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">환전을 거치지 않고 실제로 갖고 있는 현금 잔액을 직접 입력하거나, 토스 계좌의 실제 예수금을 그대로 가져올 수 있어요.</p>
+        <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+          <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">수동자산</p>
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-gray-500 dark:text-gray-400">KRW</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {balance ? formatByCurrency(balance.manual_krw_balance, 'KRW') : '-'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between mt-1.5">
+            <span className="text-sm text-gray-500 dark:text-gray-400">USD</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {balance ? formatByCurrency(balance.manual_usd_balance, 'USD') : '-'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">수동자산 설정</h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">토스 계좌 밖에서 직접 보유 중인 현금 잔액을 입력해요. 환전 실행도 이 잔액을 기준으로 반영됩니다.</p>
         <form onSubmit={handleSaveCash} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div>
             <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">KRW 현재 잔액</label>

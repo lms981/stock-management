@@ -15,19 +15,28 @@ def _get_user(db: Session, user_id: int) -> models.User:
     return user
 
 
+# krw_balance/usd_balance는 토스 동기화분(toss_*)과 직접입력분(manual_*)의 합으로 유지되는
+# 파생값이라, 둘 중 하나를 바꾼 뒤엔 항상 이 함수로 재계산해야 한다.
+def _recompute_totals(user: models.User) -> None:
+    user.krw_balance = (user.toss_krw_balance or 0) + (user.manual_krw_balance or 0)
+    user.usd_balance = (user.toss_usd_balance or 0) + (user.manual_usd_balance or 0)
+
+
 def process_exchange(db: Session, exchange_data: schemas.ExchangeRequest, user_id: int) -> schemas.ExchangeExecuteResponse:
     user = _get_user(db, user_id)
 
+    # 환전은 토스 계좌 밖에서(또는 수동으로) 일어나는 행위로 취급해 수동자산 쪽을 증감시킨다.
     if exchange_data.from_currency == "KRW" and exchange_data.to_currency == "USD":
-        user.krw_balance -= exchange_data.from_amount
-        user.usd_balance += exchange_data.to_amount
+        user.manual_krw_balance -= exchange_data.from_amount
+        user.manual_usd_balance += exchange_data.to_amount
         user.total_krw_withdraw += exchange_data.from_amount
     elif exchange_data.from_currency == "USD" and exchange_data.to_currency == "KRW":
-        user.usd_balance -= exchange_data.from_amount
-        user.krw_balance += exchange_data.to_amount
+        user.manual_usd_balance -= exchange_data.from_amount
+        user.manual_krw_balance += exchange_data.to_amount
         user.total_krw_deposit += exchange_data.to_amount
     else:
         raise HTTPException(status_code=400, detail="KRW/USD 환전만 지원합니다.")
+    _recompute_totals(user)
 
     history = models.ExchangeHistory(
         user_id=user_id,
@@ -75,21 +84,22 @@ def delete_exchange_history(db: Session, user_id: int, history_id: int) -> None:
     db.commit()
 
 
-# 보유 중인 실제 현금을 직접 입력/수정 (환전을 거치지 않고 잔액을 그대로 설정)
+# 보유 중인 실제 현금을 직접 입력/수정 (환전을 거치지 않고 수동자산 잔액을 그대로 설정. 토스 잔액은 건드리지 않음)
 def set_cash_balance(db: Session, payload: schemas.CashBalanceUpdate, user_id: int) -> models.User:
     user = _get_user(db, user_id)
 
     if payload.krw_balance is not None:
-        user.krw_balance = payload.krw_balance
+        user.manual_krw_balance = payload.krw_balance
     if payload.usd_balance is not None:
-        user.usd_balance = payload.usd_balance
+        user.manual_usd_balance = payload.usd_balance
+    _recompute_totals(user)
 
     db.commit()
     db.refresh(user)
     return user
 
 
-# 토스 실제 예수금(현금)을 가져와 잔액에 반영 - "토스 동기화" 시 함께 호출됨
+# 토스 실제 예수금(현금)을 가져와 토스 잔액에 반영 - "토스 동기화" 시 함께 호출됨. 수동자산은 건드리지 않음.
 async def sync_cash_from_toss(db: Session, user_id: int, manager: Optional[toss_client.TossTokenManager] = None) -> Optional[models.User]:
     account_seq = await toss_client.get_primary_account_seq(manager=manager)
     if not account_seq:
@@ -102,8 +112,9 @@ async def sync_cash_from_toss(db: Session, user_id: int, manager: Optional[toss_
         return None
 
     user = _get_user(db, user_id)
-    user.krw_balance = float(krw_result["result"]["cashBuyingPower"])
-    user.usd_balance = float(usd_result["result"]["cashBuyingPower"])
+    user.toss_krw_balance = float(krw_result["result"]["cashBuyingPower"])
+    user.toss_usd_balance = float(usd_result["result"]["cashBuyingPower"])
+    _recompute_totals(user)
     db.commit()
     db.refresh(user)
     return user

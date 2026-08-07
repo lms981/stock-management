@@ -32,7 +32,7 @@ const ASSET_TYPE_STYLES: Record<string, string> = {
   CASH: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
 };
 
-type SortKey = 'name' | 'source' | 'quantity' | 'averagePurchasePrice' | 'lastPrice' | 'dailyChangeRate' | 'totalProfitLoss' | 'profitRate';
+type SortKey = 'name' | 'source' | 'quantity' | 'averagePurchasePrice' | 'lastPrice' | 'dailyChangeRate' | 'totalProfitLoss' | 'profitRate' | 'shareOfTotal';
 type SortDirection = 'asc' | 'desc';
 
 const COLUMNS: { key: SortKey; label: string }[] = [
@@ -44,6 +44,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'dailyChangeRate', label: '등락률' },
   { key: 'totalProfitLoss', label: '평가손익' },
   { key: 'profitRate', label: '수익률' },
+  { key: 'shareOfTotal', label: '비중' },
 ];
 
 const SOURCE_STYLES: Record<string, string> = {
@@ -99,6 +100,15 @@ const extractErrorMessage = (err: unknown, fallback: string) => {
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
+
+// 평가손익은 종목 통화(KRW/USD) 그대로 보여준다 - 통화 표시가 없으면 USD 손익도 원화처럼 보여서 헷갈림
+const formatProfitLoss = (value: number, currency: string) => {
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  return currency === 'USD'
+    ? `${sign}$${abs.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+    : `${sign}₩${Math.trunc(abs).toLocaleString()}`;
+};
 
 // FMP 로고 URL이 없거나 깨진 이미지면 종목명 첫 글자 원형 배지로 대체
 const StockLogo: React.FC<{ src: string | null; alt: string }> = ({ src, alt }) => {
@@ -184,11 +194,19 @@ const AssetManager: React.FC = () => {
 
   const displayAssets = useMemo(() => [...assets, ...cashAssets], [assets, cashAssets]);
 
+  const totalEvaluationKrw = useMemo(() => displayAssets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0), [displayAssets]);
+
+  // 개별 종목/현금 하나가 전체 자산(현금 포함)에서 차지하는 비중 - shareOfTotal은 실제 필드가 아니라 계산값이라 정렬용으로 따로 뽑아둔다.
+  const shareOfTotalOf = (asset: AssetSummary) => (totalEvaluationKrw > 0 ? (asset.evaluationAmountKrw / totalEvaluationKrw) * 100 : 0);
+
   const sortedAssets = useMemo(() => {
     if (!sortConfig) return displayAssets;
     const { key, direction } = sortConfig;
     const factor = direction === 'asc' ? 1 : -1;
     return [...displayAssets].sort((a, b) => {
+      if (key === 'shareOfTotal') {
+        return (shareOfTotalOf(a) - shareOfTotalOf(b)) * factor;
+      }
       const av = a[key];
       const bv = b[key];
       if (typeof av === 'string' && typeof bv === 'string') {
@@ -196,7 +214,8 @@ const AssetManager: React.FC = () => {
       }
       return (((av as number | null) ?? 0) - ((bv as number | null) ?? 0)) * factor;
     });
-  }, [displayAssets, sortConfig]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayAssets, sortConfig, totalEvaluationKrw]);
 
   const filteredAssets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -268,15 +287,16 @@ const AssetManager: React.FC = () => {
     return sections;
   }, [filteredAssets, groups]);
 
-  const totalEvaluationKrw = useMemo(() => displayAssets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0), [displayAssets]);
-
   const groupSummary = (groupAssets: AssetSummary[]) => {
     const purchase = groupAssets.reduce((sum, a) => sum + a.purchaseAmountKrw, 0);
     const evaluation = groupAssets.reduce((sum, a) => sum + a.evaluationAmountKrw, 0);
     const profitLoss = evaluation - purchase;
     const profitRate = purchase > 0 ? (profitLoss / purchase) * 100 : 0;
     const shareOfTotal = totalEvaluationKrw > 0 ? (evaluation / totalEvaluationKrw) * 100 : 0;
-    return { profitLoss, profitRate, shareOfTotal };
+    // USD 종목은 원화 환산액(profitLoss)에 이미 포함돼있지만, 원화 손익만으론 USD 종목의 실제
+    // 손익 규모가 안 보이므로 USD 종목분만 따로(달러 표시 그대로) 합산해서 같이 보여준다.
+    const profitLossUsd = groupAssets.filter(a => a.currency === 'USD').reduce((sum, a) => sum + a.totalProfitLoss, 0);
+    return { profitLoss, profitRate, shareOfTotal, profitLossUsd };
   };
 
   const groupKey = (groupId: number | null) => String(groupId ?? 'ungrouped');
@@ -491,6 +511,8 @@ const AssetManager: React.FC = () => {
     }
   };
 
+  const overallSummary = groupSummary(groupedSections.flatMap(section => section.assets));
+
   return (
     <div className="space-y-6">
       {error && (
@@ -522,7 +544,24 @@ const AssetManager: React.FC = () => {
             </button>
           </div>
         </div>
-        <p className="text-xs text-gray-400 dark:text-gray-500 mb-6">현금(KRW/USD) 잔액은 환전 탭에서 등록한 값이 자동으로 반영됩니다.</p>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">현금(KRW/USD) 잔액은 환전 탭에서 등록한 값이 자동으로 반영됩니다.</p>
+
+        {!loading && filteredAssets.length > 0 && (
+          <div className="flex items-center gap-4 text-sm mb-4 p-3 bg-gray-50 dark:bg-gray-800/60 rounded-xl">
+            <span className="text-gray-500 dark:text-gray-400">전체 평가손익</span>
+            <span className={`font-semibold ${overallSummary.profitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+              {formatProfitLoss(overallSummary.profitLoss, 'KRW')}
+            </span>
+            {overallSummary.profitLossUsd !== 0 && (
+              <span className={`font-semibold ${overallSummary.profitLossUsd >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                {formatProfitLoss(overallSummary.profitLossUsd, 'USD')}
+              </span>
+            )}
+            <span className={`font-semibold ${overallSummary.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+              {overallSummary.profitRate >= 0 ? '+' : ''}{overallSummary.profitRate.toFixed(2)}%
+            </span>
+          </div>
+        )}
 
         {loading && <div className="p-8 text-gray-700 dark:text-gray-300">불러오는 중...</div>}
 
@@ -585,8 +624,13 @@ const AssetManager: React.FC = () => {
                             </div>
                             <div className="flex items-center gap-4 text-sm">
                               <span className="text-gray-500 dark:text-gray-400">
-                                평가손익 {summary.profitLoss >= 0 ? '' : '-'}₩{Math.trunc(Math.abs(summary.profitLoss)).toLocaleString()}
+                                평가손익 {formatProfitLoss(summary.profitLoss, 'KRW')}
                               </span>
+                              {summary.profitLossUsd !== 0 && (
+                                <span className="text-gray-500 dark:text-gray-400">
+                                  {formatProfitLoss(summary.profitLossUsd, 'USD')}
+                                </span>
+                              )}
                               <span className={`font-semibold ${summary.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                                 {summary.profitRate >= 0 ? '+' : ''}{summary.profitRate.toFixed(2)}%
                               </span>
@@ -674,10 +718,13 @@ const AssetManager: React.FC = () => {
                       {asset.dailyChangeRate == null ? '-' : `${asset.dailyChangeRate >= 0 ? '+' : ''}${asset.dailyChangeRate.toFixed(2)}%`}
                     </td>
                     <td className={`px-4 py-4 font-medium ${asset.totalProfitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
-                      {asset.totalProfitLoss.toLocaleString()}
+                      {formatProfitLoss(asset.totalProfitLoss, asset.currency)}
                     </td>
                     <td className={`px-4 py-4 font-medium ${asset.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                       {asset.profitRate.toFixed(2)}%
+                    </td>
+                    <td className="px-4 py-4 text-gray-700 dark:text-gray-300">
+                      {shareOfTotalOf(asset).toFixed(1)}%
                     </td>
                     <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
                       {asset.source !== 'TOSS' && asset.source !== 'CASH' ? (
@@ -790,7 +837,7 @@ const AssetManager: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 mt-3 text-xs">
+                      <div className="grid grid-cols-4 gap-x-2 gap-y-1.5 mt-3 text-xs">
                         <div>
                           <div className="text-gray-400 dark:text-gray-500">수량</div>
                           <div className="text-gray-700 dark:text-gray-300">{asset.quantity.toLocaleString()}</div>
@@ -798,7 +845,7 @@ const AssetManager: React.FC = () => {
                         <div>
                           <div className="text-gray-400 dark:text-gray-500">평가손익</div>
                           <div className={`font-medium ${asset.totalProfitLoss >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
-                            {asset.totalProfitLoss.toLocaleString()}
+                            {formatProfitLoss(asset.totalProfitLoss, asset.currency)}
                           </div>
                         </div>
                         <div>
@@ -806,6 +853,10 @@ const AssetManager: React.FC = () => {
                           <div className={`font-medium ${asset.profitRate >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                             {asset.profitRate.toFixed(2)}%
                           </div>
+                        </div>
+                        <div>
+                          <div className="text-gray-400 dark:text-gray-500">비중</div>
+                          <div className="text-gray-700 dark:text-gray-300">{shareOfTotalOf(asset).toFixed(1)}%</div>
                         </div>
                       </div>
 

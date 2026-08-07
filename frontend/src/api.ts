@@ -195,6 +195,10 @@ export interface ExchangeHistoryEntry {
 export interface UserBalance {
   krw_balance: number;
   usd_balance: number;
+  toss_krw_balance: number;
+  toss_usd_balance: number;
+  manual_krw_balance: number;
+  manual_usd_balance: number;
   total_krw_deposit: number;
   total_krw_withdraw: number;
 }

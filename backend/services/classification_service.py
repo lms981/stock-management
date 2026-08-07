@@ -56,8 +56,15 @@ async def _fetch_fmp_profile(symbol: str) -> Optional[dict]:
 async def get_or_fetch_classification(db: Session, symbol: str) -> models.SymbolClassification:
     existing = db.query(models.SymbolClassification).filter(models.SymbolClassification.symbol == symbol).first()
 
-    # 사용자가 수동으로 지정한 값은 API 갱신으로 덮어쓰지 않는다
+    # 사용자가 수동으로 지정한 값(분류/섹터 등)은 API 갱신으로 덮어쓰지 않는다.
+    # 로고는 사용자가 직접 입력하는 값이 아니라서, MANUAL이어도 비어있으면 계속 채워 넣는다.
     if existing and existing.source == "MANUAL":
+        if not existing.logo_url:
+            profile = await _fetch_fmp_profile(symbol)
+            if profile and profile.get("image"):
+                existing.logo_url = profile["image"]
+                db.commit()
+                db.refresh(existing)
         return existing
 
     is_stale = (

@@ -60,10 +60,15 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False)
     username = Column(String(100), nullable=False)
     
-    # 잔액
+    # 잔액 - 토스 동기화분(toss_*)과 직접입력분(manual_*)의 합으로 자동 계산되어 유지됨 (exchange_service 참고).
+    # 대시보드/리밸런싱/스냅샷 등 "총 현금"이 필요한 곳은 그대로 이 필드를 쓰면 됨.
     krw_balance = Column(Float, default=0.0)
     usd_balance = Column(Float, default=0.0)
-    
+    toss_krw_balance = Column(Float, default=0.0)
+    toss_usd_balance = Column(Float, default=0.0)
+    manual_krw_balance = Column(Float, default=0.0)
+    manual_usd_balance = Column(Float, default=0.0)
+
     # 원화 전용 입출금 누적액
     total_krw_deposit = Column(Float, default=0.0)   # 원화 총 입금액
     total_krw_withdraw = Column(Float, default=0.0)  # 원화 총 출금액

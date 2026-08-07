@@ -39,6 +39,10 @@ def run_startup_migrations():
         "users": {
             "krw_balance": "FLOAT DEFAULT 0.0",
             "usd_balance": "FLOAT DEFAULT 0.0",
+            "toss_krw_balance": "FLOAT DEFAULT 0.0",
+            "toss_usd_balance": "FLOAT DEFAULT 0.0",
+            "manual_krw_balance": "FLOAT DEFAULT 0.0",
+            "manual_usd_balance": "FLOAT DEFAULT 0.0",
             "total_krw_deposit": "FLOAT DEFAULT 0.0",
             "total_krw_withdraw": "FLOAT DEFAULT 0.0",
             "password_hash": "VARCHAR",
@@ -86,3 +90,10 @@ def run_startup_migrations():
             for column, ddl_type in missing_columns.items():
                 if column not in existing_columns:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
+                    # manual_krw_balance/usd_balance를 처음 추가하는 시점엔, 기존에 쌓여있던
+                    # krw_balance/usd_balance(토스 동기화/직접입력이 뒤섞인 값)를 그대로
+                    # "수동자산"으로 이어받는다 - 안 그러면 분리 직후 총 현금이 0으로 보인다.
+                    if table == "users" and column == "manual_krw_balance":
+                        conn.execute(text("UPDATE users SET manual_krw_balance = krw_balance"))
+                    if table == "users" and column == "manual_usd_balance":
+                        conn.execute(text("UPDATE users SET manual_usd_balance = usd_balance"))
