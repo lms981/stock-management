@@ -31,7 +31,10 @@ def decrypt_value(cipher_text: str) -> Optional[str]:
 # Keycloak에 로그인했든(그 주소가 토큰의 issuer가 됨) 등록된 주소 중 하나면 정상 토큰으로 인정한다.
 # JWKS(공개키) 조회 자체는 항상 첫 번째 주소로 하는데, 이건 백엔드 컨테이너 -> Keycloak 서버 간
 # 통신이라 브라우저가 어디서 접속했는지와 무관하게 항상 같은(가장 안정적으로 닿는) 주소면 됨.
-KEYCLOAK_URLS = [u.strip() for u in os.getenv("KEYCLOAK_URL", "http://172.30.1.30:8180").split(",") if u.strip()]
+# 환경(로컬/사내망/배포)마다 주소가 다르므로 기본값을 두지 않고 .env(KEYCLOAK_URL)에서 반드시 읽는다.
+if not os.getenv("KEYCLOAK_URL"):
+    raise RuntimeError("KEYCLOAK_URL이 설정되지 않았습니다. backend/.env를 확인하세요.")
+KEYCLOAK_URLS = [u.strip() for u in os.getenv("KEYCLOAK_URL", "").split(",") if u.strip()]
 KEYCLOAK_REALM = os.getenv("KEYCLOAK_REALM", "portfolio-engine")
 KEYCLOAK_CLIENT_ID = os.getenv("KEYCLOAK_CLIENT_ID", "portfolio-engine-frontend")
 KEYCLOAK_ISSUERS = {f"{url}/realms/{KEYCLOAK_REALM}" for url in KEYCLOAK_URLS}

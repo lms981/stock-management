@@ -21,9 +21,9 @@ run_startup_migrations()
 
 app = FastAPI()
 
-# CORS 설정 - 콤마로 구분된 CORS_ORIGINS 환경변수로 배포 환경 도메인 추가 가능
-# 172.30.1.66은 로컬 LAN에서 휴대폰 등으로 dev 서버에 접속하기 위한 개발 머신 IP (DHCP로 바뀌면 갱신 필요)
-default_origins = "http://localhost:5173,http://localhost:10081,http://172.30.1.66:5173"
+# CORS 설정 - 콤마로 구분된 CORS_ORIGINS 환경변수로 배포/사내망 도메인 추가 가능
+# (예: 로컬 LAN에서 휴대폰 등으로 dev 서버에 접속하려면 .env의 CORS_ORIGINS에 개발 머신 IP를 추가)
+default_origins = "http://localhost:5173,http://localhost:10081"
 allow_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", default_origins).split(",") if o.strip()]
 
 app.add_middleware(

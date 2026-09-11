@@ -17,8 +17,14 @@ if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function') {
 // 로그인/토큰 발급/새로고침은 전부 Keycloak(keycloak-js)이 전담한다.
 // 별도 라우팅 라이브러리 없이도 동작한다 - keycloak-js가 리다이렉트로 돌아온 현재 페이지 URL의
 // code/state 쿼리스트링을 파싱해서 토큰을 교환하고, history.replaceState로 URL을 정리해준다.
+// VITE_KEYCLOAK_URL은 환경(로컬/사내망/배포)마다 다르므로 기본값을 두지 않는다 - frontend/.env.local(로컬)
+// 또는 배포 환경변수로 반드시 설정해야 한다. 안 하면 여기서 바로 에러를 던져 원인을 명확히 알 수 있게 한다.
+if (!import.meta.env.VITE_KEYCLOAK_URL) {
+  throw new Error('VITE_KEYCLOAK_URL이 설정되지 않았습니다. frontend/.env.local(로컬) 또는 배포 환경변수를 확인하세요.');
+}
+
 const keycloak = new Keycloak({
-  url: import.meta.env.VITE_KEYCLOAK_URL || 'http://172.30.1.30:8180',
+  url: import.meta.env.VITE_KEYCLOAK_URL,
   realm: import.meta.env.VITE_KEYCLOAK_REALM || 'portfolio-engine',
   clientId: import.meta.env.VITE_KEYCLOAK_CLIENT_ID || 'portfolio-engine-frontend',
 });
