@@ -1,16 +1,10 @@
 # services/ai_service.py
-import os
 from datetime import datetime, timedelta
 from typing import Optional
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 import models, schemas
 from services import db_portfolio_service, exchange_service, dividend_service, llm_service
-
-# GEMINI는 사용자가 아직 모델을 고르지 않았을 때 기존 동작(이 env 기본값)을 그대로 유지하기 위한
-# 기본값이다. 다른 프로바이더는 모델을 하드코딩해서 추측하지 않고, 고르지 않았으면 안내만 한다
-# (llm_service.call_llm 참고).
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
 
 REGENERATE_COOLDOWN_SECONDS = 30
 
@@ -65,8 +59,7 @@ async def generate_analysis(db: Session, user_id: int) -> schemas.PortfolioAiAna
     user = db.get(models.User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다.")
-    provider = user.llm_provider or "GEMINI"
-    model = user.llm_model or (DEFAULT_GEMINI_MODEL if provider == "GEMINI" else None)
+    provider, model = llm_service.resolve_provider_model(user)
 
     existing = db.query(models.PortfolioAiAnalysis).filter(models.PortfolioAiAnalysis.user_id == user_id).first()
     if existing and existing.created_at and existing.created_at > datetime.utcnow() - timedelta(seconds=REGENERATE_COOLDOWN_SECONDS):

@@ -9,7 +9,7 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 
 from fastapi import Depends
 from database import engine, Base, run_startup_migrations
-from routers import portfolio, toss, meritz, exchange, auth, dividend, rebalance, autobuy, admin, llm
+from routers import portfolio, toss, meritz, exchange, auth, dividend, rebalance, autobuy, admin, llm, trade
 from services.auth_service import get_current_user
 from services import scheduler_service
 ...
@@ -46,6 +46,7 @@ app.include_router(dividend.router, dependencies=_auth_dep)
 app.include_router(rebalance.router, dependencies=_auth_dep)
 app.include_router(autobuy.router, dependencies=_auth_dep)
 app.include_router(llm.router, dependencies=_auth_dep)
+app.include_router(trade.router, dependencies=_auth_dep)
 app.include_router(admin.router)  # 관리자 권한 체크는 admin.py의 require_admin 의존성에서 개별 처리
 
 # 보유 종목을 1분마다 자동으로 토스와 동기화 (현금 잔액은 건드리지 않음)

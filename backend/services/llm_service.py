@@ -17,6 +17,18 @@ OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 PROVIDERS = ("GEMINI", "ANTHROPIC", "OPENAI", "OLLAMA")
 
+# GEMINI는 사용자가 아직 모델을 고르지 않았을 때 기존 동작(이 env 기본값)을 그대로 유지하기 위한
+# 기본값이다. 다른 프로바이더는 모델을 하드코딩해서 추측하지 않고, 고르지 않았으면 call_llm이 안내만 한다.
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
+
+
+def resolve_provider_model(user: models.User) -> "tuple[str, Optional[str]]":
+    """이 사용자가 AI 기능(포트폴리오 분석, 자연어 주문 등)에 쓸 프로바이더/모델을 결정한다.
+    여러 기능이 같은 사용자 설정을 공유하므로 여기서 한 번만 정의한다."""
+    provider = user.llm_provider or "GEMINI"
+    model = user.llm_model or (DEFAULT_GEMINI_MODEL if provider == "GEMINI" else None)
+    return provider, model
+
 
 def _resolve_key(user: models.User, encrypted_field: str, env_var: str) -> Optional[str]:
     encrypted = getattr(user, encrypted_field, None)

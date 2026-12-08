@@ -287,6 +287,28 @@ class LlmModelEntry(BaseModel):
 class LlmModelsResponse(BaseModel):
     models: List[LlmModelEntry]
 
+# 자연어 주문 - LLM이 문장을 파싱한 "안(draft)"일 뿐, 이 자체로는 어떤 주문도 넣지 않는다.
+# 사용자가 이 결과를 눈으로 확인하고 기존 토스/메리츠 주문 화면(수량/가격 재검토 + 실행확인 2단계)으로
+# 넘어가야만 실제 주문이 나간다.
+class NaturalLanguageOrderRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+
+class NaturalLanguageOrderDraft(BaseModel):
+    symbol: str
+    name: Optional[str] = None
+    currency: Optional[str] = None
+    lastPrice: Optional[float] = None
+    symbolVerified: bool
+    market: str
+    broker: str
+    side: str
+    orderType: str
+    quantity: Optional[float] = None
+    price: Optional[float] = None
+    exchange: Optional[str] = None
+    ambiguous: bool
+    notes: Optional[str] = None
+
 # 배당금 수령 기록 등록 요청 타입
 class DividendHistoryCreate(BaseModel):
     symbol: str = Field(..., min_length=1)

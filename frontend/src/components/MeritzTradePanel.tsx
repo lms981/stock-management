@@ -23,6 +23,13 @@ interface Props {
   holding?: { quantity: number; averagePurchasePrice: number };
   allowSell?: boolean;
   knownExchangeCode?: string | null;
+  // 자연어 주문 해석 결과로 미리 채워 넣을 값 (TradePage의 draft 카드에서 전달) - 그래도 주문은
+  // 여전히 사용자가 이 화면에서 "주문 검토" → "실행 확인" 두 단계를 직접 눌러야 나간다.
+  initialSide?: 'BUY' | 'SELL';
+  initialOrderType?: 'LIMIT' | 'MARKET';
+  initialQuantity?: number;
+  initialPrice?: number;
+  initialExchange?: 'NASDAQ' | 'NYSE' | 'AMEX';
 }
 
 const exchangeFromCode = (code?: string | null): ExchangeValue | null =>
@@ -41,11 +48,13 @@ const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
 
 // backend/meritz_client.py의 코드와 동일하게 맞춰야 함 (orderCode=주문용 숫자코드, quoteCode=시세조회용 코드)
-const EXCHANGES = [
+// TradePage의 자연어 주문 빠른 확인 팝업도 이 표를 그대로 써서 거래소 코드가 따로 어긋나지 않게 한다.
+export const MERITZ_EXCHANGES = [
   { value: 'NASDAQ', label: '나스닥', orderCode: '0537', quoteCode: 'OQ' },
   { value: 'NYSE', label: '뉴욕', orderCode: '0321', quoteCode: 'NY' },
   { value: 'AMEX', label: '아멕스', orderCode: '0066', quoteCode: 'AX' },
 ] as const;
+const EXCHANGES = MERITZ_EXCHANGES;
 
 type ExchangeValue = (typeof EXCHANGES)[number]['value'];
 
@@ -141,15 +150,30 @@ const orderStatusLabel = (filled: number, remaining: number) => {
   return { label: '종료', style: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400' };
 };
 
-const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, holding, allowSell = true, knownExchangeCode }) => {
+const MeritzTradePanel: React.FC<Props> = ({
+  symbol,
+  name,
+  currency,
+  lastPrice,
+  holding,
+  allowSell = true,
+  knownExchangeCode,
+  initialSide,
+  initialOrderType,
+  initialQuantity,
+  initialPrice,
+  initialExchange,
+}) => {
   const overseas = currency === 'USD';
   const autoExchange = exchangeFromCode(knownExchangeCode);
 
-  const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
-  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('LIMIT');
-  const [exchange, setExchange] = useState<ExchangeValue>(autoExchange ?? 'NASDAQ');
-  const [quantity, setQuantity] = useState('');
-  const [price, setPrice] = useState(lastPrice != null ? String(Math.round(lastPrice)) : '');
+  const [side, setSide] = useState<'BUY' | 'SELL'>(initialSide ?? 'BUY');
+  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>(initialOrderType ?? 'LIMIT');
+  const [exchange, setExchange] = useState<ExchangeValue>(initialExchange ?? autoExchange ?? 'NASDAQ');
+  const [quantity, setQuantity] = useState(initialQuantity != null ? String(Math.trunc(initialQuantity)) : '');
+  const [price, setPrice] = useState(
+    initialPrice != null ? String(Math.round(initialPrice)) : lastPrice != null ? String(Math.round(lastPrice)) : ''
+  );
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);

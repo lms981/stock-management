@@ -112,6 +112,28 @@ export const clearOllamaBaseUrl = () => axios.delete<LlmSettings>(`${API_BASE}/l
 export const getLlmModels = (provider: LlmProvider) =>
   axios.get<{ models: LlmModelEntry[] }>(`${API_BASE}/llm/models`, { params: { provider } }).then(res => res.data.models);
 
+// 자연어 주문 "해석"만 하는 API - 이 호출 자체는 어떤 주문도 넣지 않는다. 결과를 사람이 확인하고
+// 기존 매수/매도 화면(수량·가격 재검토 + 실행확인)으로 직접 넘어가야 실제 주문이 나간다.
+export interface NaturalLanguageOrderDraft {
+  symbol: string;
+  name: string | null;
+  currency: string | null;
+  lastPrice: number | null;
+  symbolVerified: boolean;
+  market: 'KR' | 'US';
+  broker: 'TOSS' | 'MERITZ';
+  side: 'BUY' | 'SELL';
+  orderType: 'LIMIT' | 'MARKET';
+  quantity: number | null;
+  price: number | null;
+  exchange: 'NASDAQ' | 'NYSE' | 'AMEX' | null;
+  ambiguous: boolean;
+  notes: string | null;
+}
+
+export const parseNaturalLanguageOrder = (text: string) =>
+  axios.post<NaturalLanguageOrderDraft>(`${API_BASE}/trade/parse-order`, { text }).then(res => res.data);
+
 export interface AssetSummary {
   id: number;
   symbol: string;

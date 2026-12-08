@@ -27,6 +27,12 @@ interface Props {
   lastPrice?: number;
   holding?: { quantity: number; averagePurchasePrice: number };
   allowSell?: boolean;
+  // 자연어 주문 해석 결과로 미리 채워 넣을 값 (TradePage의 draft 카드에서 전달) - 그래도 주문은
+  // 여전히 사용자가 이 화면에서 "주문 검토" → "실행 확인" 두 단계를 직접 눌러야 나간다.
+  initialSide?: 'BUY' | 'SELL';
+  initialOrderType?: 'LIMIT' | 'MARKET';
+  initialQuantity?: number;
+  initialPrice?: number;
 }
 
 const extractErrorMessage = (err: unknown, fallback: string) => {
@@ -78,18 +84,29 @@ const STATUS_STYLES: Record<string, string> = {
   REPLACED: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400',
 };
 
-const StockTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, holding, allowSell = true }) => {
+const StockTradePanel: React.FC<Props> = ({
+  symbol,
+  name,
+  currency,
+  lastPrice,
+  holding,
+  allowSell = true,
+  initialSide,
+  initialOrderType,
+  initialQuantity,
+  initialPrice,
+}) => {
   const [interval, setInterval] = useState<'1d' | '1m'>('1d');
   const [candles, setCandles] = useState<Candle[]>([]);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
 
-  const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
-  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('LIMIT');
+  const [side, setSide] = useState<'BUY' | 'SELL'>(initialSide ?? 'BUY');
+  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>(initialOrderType ?? 'LIMIT');
   const [orderMode, setOrderMode] = useState<OrderMode>('quantity');
-  const [quantity, setQuantity] = useState('');
+  const [quantity, setQuantity] = useState(initialQuantity != null ? String(initialQuantity) : '');
   const [amount, setAmount] = useState('');
-  const [price, setPrice] = useState(lastPrice != null ? String(lastPrice) : '');
+  const [price, setPrice] = useState(initialPrice != null ? String(initialPrice) : lastPrice != null ? String(lastPrice) : '');
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
