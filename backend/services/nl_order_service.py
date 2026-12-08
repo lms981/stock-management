@@ -12,7 +12,7 @@ from fastapi import HTTPException
 import models, schemas
 import toss_client
 import meritz_client
-from services import auth_service, llm_service, market_data_service
+from services import auth_service, llm_service, market_data_service, meritz_stock_master
 
 SYSTEM_INSTRUCTION = (
     "너는 주식 주문 문장을 구조화된 JSON으로 바꾸는 파서야. 아래 사용자 메시지 안의 문장 '하나만' 분석해서 "
@@ -49,6 +49,12 @@ _PRICE_USD_RE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?
 # 성립할 수 없으니(얼마에 지정할지 모름) MARKET으로 본다.
 _MARKET_KEYWORD_RE = re.compile(r"시장가")
 _LIMIT_KEYWORD_RE = re.compile(r"지정가")
+
+# side(매수/매도)는 반대로 나오면 실제 돈이 걸린 방향이 뒤집히는 가장 위험한 필드라, 확률적으로
+# 가끔 틀리는 걸 용인할 수 없다(같은 문장을 6번 돌려서 1번 SELL/5번 BUY가 나온 사례 확인됨).
+# "팔아"/"매도" vs "매수"/"사줘" 류의 명확한 키워드가 있으면 LLM 판단 없이 그걸로 바로 확정한다.
+_SELL_KEYWORD_RE = re.compile(r"매도|팔아")
+_BUY_KEYWORD_RE = re.compile(r"매수|사줘|사줄|사주세요")
 
 
 def _extract_quantity_fallback(text: str) -> Optional[float]:
@@ -133,23 +139,40 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
         provisional_market = "KR"
 
     symbol = str(parsed.get("symbol") or "").strip().upper()
-    # 사용자가 코드/티커를 문장에 직접 썼으면(회사 이름이 아니라), LLM이 옮겨적다 틀릴 수 있으니
-    # 원문에서 그대로 다시 찾은 값을 가장 우선한다.
+    # 종목 해석 우선순위: ① 문장에 직접 쓴 코드/티커(정규식, LLM이 옮겨적다 틀릴 수 있어서 원문을 다시
+    # 신뢰) ② 메리츠 공식 종목정보(.mst)에 있는 한글명이 문장에 그대로 있는 경우(네트워크/LLM 번역 없이
+    # 가장 정확 - meritz_stock_master 참고) ③ 그래도 못 찾으면 LLM이 번역한 영문명으로 FMP 검색.
+    master_exchange = None
     symbol_from_text = _extract_symbol_fallback(text)
     if symbol_from_text:
         symbol = symbol_from_text
     else:
-        # 회사 이름만 있는 경우 - LLM이 번역한 영문명으로 실제 검색해서 더 믿을 만한 코드를 찾는다.
-        company_name_guess = parsed.get("companyNameGuess")
-        if isinstance(company_name_guess, str) and company_name_guess.strip():
-            fmp_results = await market_data_service.search_symbol_by_name(company_name_guess.strip())
-            fmp_symbol = _pick_fmp_match(fmp_results, provisional_market)
-            if fmp_symbol:
-                symbol = fmp_symbol
+        kr_match = meritz_stock_master.lookup_kr_by_name(text)
+        overseas_match = meritz_stock_master.lookup_overseas_by_name(text)
+        if kr_match and overseas_match:
+            if provisional_market == "US":
+                symbol, master_exchange = overseas_match
+            else:
+                symbol = kr_match
+        elif kr_match:
+            symbol = kr_match
+        elif overseas_match:
+            symbol, master_exchange = overseas_match
+        else:
+            company_name_guess = parsed.get("companyNameGuess")
+            if isinstance(company_name_guess, str) and company_name_guess.strip():
+                fmp_results = await market_data_service.search_symbol_by_name(company_name_guess.strip())
+                fmp_symbol = _pick_fmp_match(fmp_results, provisional_market)
+                if fmp_symbol:
+                    symbol = fmp_symbol
     if not symbol:
         raise HTTPException(status_code=502, detail="문장에서 종목을 찾지 못했습니다. 종목명을 더 명확히 적어주세요.")
 
     side = _one_of(parsed.get("side"), ("BUY", "SELL"), "BUY")
+    if _SELL_KEYWORD_RE.search(text):
+        side = "SELL"
+    elif _BUY_KEYWORD_RE.search(text):
+        side = "BUY"
     broker = _one_of(parsed.get("broker"), ("TOSS", "MERITZ"), "TOSS")
     order_type = _one_of(parsed.get("orderType"), ("LIMIT", "MARKET"), "MARKET")
 
@@ -184,22 +207,25 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
         price = None  # 시장가는 가격이 없다 (LLM이 헷갈려서 값을 넣었어도 무시)
 
     # exchange는 "해외 종목 + 메리츠" 조합에서만 의미가 있고, 틀리면 다른 종목으로 체결될 수 있는
-    # 위험한 값이라(MeritzTradePanel의 기존 경고 참고) LLM 추측을 쓰지 않는다. 메리츠 API로 실제
-    # 어느 거래소에 가격이 잡히는지 조회해서, 한 곳에서만 잡히면 그걸 쓰고 아니면(0곳 또는 중복상장)
-    # 사유를 남겨서 빠른 확인 팝업 대신 직접 거래소를 고르는 화면으로 보낸다.
+    # 위험한 값이라(MeritzTradePanel의 기존 경고 참고) LLM 추측을 쓰지 않는다. 메리츠 종목정보(.mst)에
+    # 이미 심볼별 상장 거래소가 들어있어 그걸 먼저 쓰고(네트워크 호출 없이 즉시 확정 - provisional_market을
+    # LLM이 잘못 KR로 적었어도 이 조회 자체가 "해외 종목이 맞다"는 독립적인 증거라 영향받지 않음),
+    # 거기 없는 심볼일 때만(그리고 market이 US로 보일 때만) 메리츠 API로 실측 조회해서 보정한다.
     exchange = None
-    if broker == "MERITZ" and provisional_market == "US":
-        try:
-            manager = auth_service.get_user_meritz_manager(user)
-            matches = await meritz_client.detect_overseas_exchange(symbol, manager=manager)
-        except HTTPException:
-            matches = []
-        if len(matches) == 1:
-            exchange = matches[0]
-        elif len(matches) > 1:
-            issues.append("여러 거래소에 중복 상장되어 있어 자동으로 거래소를 정하지 못했습니다. 직접 선택해주세요.")
-        else:
-            issues.append("거래소를 자동으로 확인하지 못했습니다. 직접 선택해주세요.")
+    if broker == "MERITZ":
+        exchange = master_exchange or meritz_stock_master.lookup_overseas_exchange(symbol)
+        if not exchange and provisional_market == "US":
+            try:
+                manager = auth_service.get_user_meritz_manager(user)
+                matches = await meritz_client.detect_overseas_exchange(symbol, manager=manager)
+            except HTTPException:
+                matches = []
+            if len(matches) == 1:
+                exchange = matches[0]
+            elif len(matches) > 1:
+                issues.append("여러 거래소에 중복 상장되어 있어 자동으로 거래소를 정하지 못했습니다. 직접 선택해주세요.")
+            else:
+                issues.append("거래소를 자동으로 확인하지 못했습니다. 직접 선택해주세요.")
 
     ambiguous = bool(issues)
     notes = " / ".join(issues) if issues else None

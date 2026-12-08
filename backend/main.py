@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +12,7 @@ from fastapi import Depends
 from database import engine, Base, run_startup_migrations
 from routers import portfolio, toss, meritz, exchange, auth, dividend, rebalance, autobuy, admin, llm, trade
 from services.auth_service import get_current_user
-from services import scheduler_service
+from services import scheduler_service, meritz_stock_master
 ...
 # Create tables
 Base.metadata.create_all(bind=engine)
@@ -53,6 +54,9 @@ app.include_router(admin.router)  # 관리자 권한 체크는 admin.py의 requi
 @app.on_event("startup")
 async def on_startup():
     scheduler_service.start()
+    # 메리츠 종목정보(.mst) 로드 - 자연어 주문의 종목명 매칭에 쓰임(services/meritz_stock_master.py 참고).
+    # 다운로드가 늦어져도 서버 기동이 막히지 않게 백그라운드로 돌린다.
+    asyncio.create_task(meritz_stock_master.refresh())
 
 @app.on_event("shutdown")
 async def on_shutdown():
