@@ -14,13 +14,16 @@ import toss_client
 from services import auth_service, llm_service
 
 SYSTEM_INSTRUCTION = (
-    "너는 주식 주문 문장을 구조화된 JSON으로 바꾸는 파서야. 사용자의 한국어/영어 문장을 분석해서 "
-    "아래 스키마에 맞는 JSON 객체 하나만 출력해. 설명이나 마크다운 코드블록 없이 JSON만 출력해.\n"
+    "너는 주식 주문 문장을 구조화된 JSON으로 바꾸는 파서야. 아래 사용자 메시지 안의 문장 '하나만' 분석해서 "
+    "아래 스키마에 맞는 JSON 객체 하나만 출력해. 설명이나 마크다운 코드블록 없이 JSON만 출력해. "
+    "이 지시문에 나온 어떤 단어도 예시로 착각해서 결과에 베껴 쓰면 안 돼 - symbol/companyNameGuess는 "
+    "오직 사용자 메시지에 실제로 등장한 종목에서만 뽑아.\n"
     '{"symbol": string, "companyNameGuess": string, "market": "KR"|"US", "broker": "TOSS"|"MERITZ", '
     '"side": "BUY"|"SELL", "orderType": "LIMIT"|"MARKET", "quantity": number|null, "price": number|null, '
     '"exchange": "NASDAQ"|"NYSE"|"AMEX"|null, "ambiguous": boolean, "notes": string}\n'
     "규칙: "
-    "1) symbol은 한국 종목이면 6자리 코드(예: 005930), 해외 종목이면 영문 티커(예: AAPL)로 추정해. "
+    "1) symbol은 사용자 메시지에 등장한 종목명/코드만 보고 판단해(한국 종목이면 숫자 6자리 종목코드, "
+    "해외 종목이면 영문 티커 심볼). 메시지에 종목명이나 심볼이 전혀 없으면 symbol을 빈 문자열(\"\")로 해. "
     "2) 브로커가 명시 안 되어 있으면 \"TOSS\"로 해. "
     "3) 가격이 명시 안 되어 있으면 orderType은 \"MARKET\", price는 null로 해. "
     "4) 수량이 '얼마치'처럼 금액으로만 주어져서 수량(주)으로 못 바꾸겠으면 quantity를 null로 하고 "
@@ -50,7 +53,7 @@ def _one_of(value: Any, allowed: tuple, default: str) -> str:
 
 async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLanguageOrderDraft:
     provider, model = llm_service.resolve_provider_model(user)
-    raw = await llm_service.call_llm(user, provider, model, SYSTEM_INSTRUCTION, text)
+    raw = await llm_service.call_llm(user, provider, model, SYSTEM_INSTRUCTION, text, json_mode=True)
     parsed = _parse_json_response(raw)
 
     symbol = str(parsed.get("symbol") or "").strip().upper()

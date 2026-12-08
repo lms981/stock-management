@@ -126,7 +126,13 @@ async def list_models(user: models.User, provider: str) -> List[schemas.LlmModel
     raise HTTPException(status_code=400, detail=f"알 수 없는 프로바이더입니다: {provider}")
 
 
-async def call_llm(user: models.User, provider: str, model: Optional[str], system_instruction: str, prompt: str) -> str:
+async def call_llm(
+    user: models.User, provider: str, model: Optional[str], system_instruction: str, prompt: str, json_mode: bool = False
+) -> str:
+    """json_mode=True면 프롬프트로 "JSON만 출력해"라고 부탁하는 것 말고, 프로바이더가 지원하는 네이티브
+    JSON 강제 옵션을 같이 켠다. 특히 작은 로컬(Ollama) 모델은 지시문만으로는 형식을 잘 안 지켜서
+    (예: 자연어 주문 파싱에서 예시 종목코드를 그대로 베끼는 문제), 이 옵션이 꽤 중요하다.
+    프로바이더가 네이티브 JSON 모드를 지원하지 않으면(Anthropic) 조용히 무시된다."""
     if not model:
         raise HTTPException(status_code=400, detail="설정에서 사용할 LLM 모델을 먼저 선택해주세요.")
 
@@ -140,6 +146,7 @@ async def call_llm(user: models.User, provider: str, model: Optional[str], syste
             json_body={
                 "system_instruction": {"parts": [{"text": system_instruction}]},
                 "contents": [{"parts": [{"text": prompt}]}],
+                **({"generationConfig": {"responseMimeType": "application/json"}} if json_mode else {}),
             },
             timeout=30.0,
         )
@@ -185,6 +192,7 @@ async def call_llm(user: models.User, provider: str, model: Optional[str], syste
                     {"role": "system", "content": system_instruction},
                     {"role": "user", "content": prompt},
                 ],
+                **({"response_format": {"type": "json_object"}} if json_mode else {}),
             },
             timeout=30.0,
         )
@@ -208,6 +216,7 @@ async def call_llm(user: models.User, provider: str, model: Optional[str], syste
                     {"role": "user", "content": prompt},
                 ],
                 "stream": False,
+                **({"format": "json"} if json_mode else {}),
             },
             # 로컬/사내망 LLM이라 응답이 다른 프로바이더보다 느릴 수 있어 타임아웃을 넉넉히 둔다
             # (사용자가 다른 작업과 GPU를 같이 쓰고 있으면 더 오래 걸릴 수 있음).
