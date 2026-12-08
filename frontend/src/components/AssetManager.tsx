@@ -49,6 +49,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
 
 const SOURCE_STYLES: Record<string, string> = {
   TOSS: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400',
+  MERITZ: 'bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400',
   MANUAL: 'bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400',
   MIXED: 'bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400',
   CASH: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400',
@@ -727,7 +728,7 @@ const AssetManager: React.FC = () => {
                       {shareOfTotalOf(asset).toFixed(1)}%
                     </td>
                     <td className="px-4 py-4" onClick={e => e.stopPropagation()}>
-                      {asset.source !== 'TOSS' && asset.source !== 'CASH' ? (
+                      {asset.source !== 'TOSS' && asset.source !== 'MERITZ' && asset.source !== 'CASH' ? (
                         <div>
                           <div className="flex gap-1">
                             <input
@@ -889,7 +890,7 @@ const AssetManager: React.FC = () => {
                         )}
                       </div>
 
-                      {asset.source !== 'TOSS' && asset.source !== 'CASH' && (
+                      {asset.source !== 'TOSS' && asset.source !== 'MERITZ' && asset.source !== 'CASH' && (
                         <div className="flex gap-1 mt-2" onClick={e => e.stopPropagation()}>
                           <input
                             type="number"

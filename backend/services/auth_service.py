@@ -8,6 +8,7 @@ import models
 import security
 from database import get_db
 from toss_client import TossTokenManager
+from meritz_client import MeritzTokenManager
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -65,4 +66,25 @@ def get_user_toss_manager(user: models.User) -> TossTokenManager:
 
     manager = TossTokenManager(client_id=client_id, client_secret=client_secret)
     _personal_manager_cache[user.id] = manager
+    return manager
+
+
+# 사용자별 MeritzTokenManager 캐시 - 토스와 동일한 이유로 캐싱 (별도 dict로 분리)
+_personal_meritz_manager_cache: dict[int, MeritzTokenManager] = {}
+
+
+def get_user_meritz_manager(user: models.User) -> MeritzTokenManager:
+    """사용자가 등록한 개인 메리츠 API 키로 매니저를 만든다. access_token이 캐시된 매니저 인스턴스를 재사용한다."""
+    client_id = security.decrypt_value(user.meritz_client_id_encrypted) if user.meritz_client_id_encrypted else None
+    client_secret = security.decrypt_value(user.meritz_api_key_encrypted) if user.meritz_api_key_encrypted else None
+
+    if not (client_id and client_secret):
+        raise HTTPException(status_code=400, detail="메리츠 API가 연동되어 있지 않습니다. 설정에서 메리츠 API 키를 등록해주세요.")
+
+    cached = _personal_meritz_manager_cache.get(user.id)
+    if cached and cached.client_id == client_id and cached.client_secret == client_secret:
+        return cached
+
+    manager = MeritzTokenManager(client_id=client_id, client_secret=client_secret)
+    _personal_meritz_manager_cache[user.id] = manager
     return manager

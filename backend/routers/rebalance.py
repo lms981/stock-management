@@ -24,6 +24,7 @@ async def read_targets(
             symbol=item["symbol"],
             name=item["name"],
             currency=item["currency"],
+            broker=item.get("broker", "TOSS"),
             currentWeightPct=item["currentWeightPct"],
             targetWeightPct=item["targetWeightPct"],
             driftPct=item["driftPct"],
@@ -50,7 +51,7 @@ async def update_targets(
 
     db.query(models.RebalanceTarget).filter(models.RebalanceTarget.user_id == current_user.id).delete()
     for t in payload.targets:
-        db.add(models.RebalanceTarget(user_id=current_user.id, symbol=t.symbol, target_weight_pct=t.targetWeightPct))
+        db.add(models.RebalanceTarget(user_id=current_user.id, symbol=t.symbol, target_weight_pct=t.targetWeightPct, broker=t.broker))
     db.commit()
 
     plan = await rebalance_service.compute_plan(db, current_user)
@@ -59,6 +60,7 @@ async def update_targets(
             symbol=item["symbol"],
             name=item["name"],
             currency=item["currency"],
+            broker=item.get("broker", "TOSS"),
             currentWeightPct=item["currentWeightPct"],
             targetWeightPct=item["targetWeightPct"],
             driftPct=item["driftPct"],
@@ -137,9 +139,8 @@ async def run_now(
     if current_user.rebalance_mode == "OFF":
         raise HTTPException(status_code=400, detail="리밸런싱이 꺼져 있습니다. 설정에서 알림만 또는 자동실행을 켜주세요.")
 
-    manager = auth_service.get_user_toss_manager(current_user)
     plan = await rebalance_service.compute_plan(db, current_user)
-    run = await rebalance_service.execute_plan(db, current_user, manager, plan, mode=current_user.rebalance_mode, trigger="MANUAL")
+    run = await rebalance_service.execute_plan(db, current_user, plan, mode=current_user.rebalance_mode, trigger="MANUAL")
     return schemas.RebalanceRunEntry(
         id=run.id,
         executedAt=run.executed_at,

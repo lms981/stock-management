@@ -21,6 +21,7 @@ def _to_response(plan: models.AutoBuyPlan) -> schemas.AutoBuyPlanResponse:
         buyMode=plan.buy_mode,
         amountUsd=plan.amount_usd,
         quantity=plan.quantity,
+        broker=plan.broker or "TOSS",
         frequency=plan.frequency,
         weekday=plan.weekday,
         dayOfMonth=plan.day_of_month,
@@ -85,6 +86,9 @@ async def create_plan(
     current_user: models.User = Depends(auth_service.get_current_user),
     db: Session = Depends(get_db),
 ):
+    if payload.broker == "MERITZ" and (payload.buyMode == "AMOUNT" or not payload.symbol.isdigit()):
+        raise HTTPException(status_code=400, detail="메리츠 해외주식(또는 금액 기반 소수점 매수)은 거래소 지정이 필요해 자동매수를 지원하지 않습니다.")
+
     if payload.buyMode == "AMOUNT":
         manager = auth_service.get_user_toss_manager(current_user)
         await _validate_amount_schedule_time(payload.scheduleTime, manager)
@@ -96,6 +100,7 @@ async def create_plan(
         buy_mode=payload.buyMode,
         amount_usd=payload.amountUsd,
         quantity=payload.quantity,
+        broker=payload.broker,
         frequency=payload.frequency,
         weekday=payload.weekday,
         day_of_month=payload.dayOfMonth,
@@ -123,6 +128,9 @@ async def update_plan(
     if not plan:
         raise HTTPException(status_code=404, detail="플랜을 찾을 수 없습니다.")
 
+    if payload.broker == "MERITZ" and (payload.buyMode == "AMOUNT" or not payload.symbol.isdigit()):
+        raise HTTPException(status_code=400, detail="메리츠 해외주식(또는 금액 기반 소수점 매수)은 거래소 지정이 필요해 자동매수를 지원하지 않습니다.")
+
     if payload.buyMode == "AMOUNT":
         manager = auth_service.get_user_toss_manager(current_user)
         await _validate_amount_schedule_time(payload.scheduleTime, manager)
@@ -132,6 +140,7 @@ async def update_plan(
     plan.buy_mode = payload.buyMode
     plan.amount_usd = payload.amountUsd
     plan.quantity = payload.quantity
+    plan.broker = payload.broker
     plan.frequency = payload.frequency
     plan.weekday = payload.weekday
     plan.day_of_month = payload.dayOfMonth
@@ -176,8 +185,7 @@ async def run_plan_now(
     if not plan:
         raise HTTPException(status_code=404, detail="플랜을 찾을 수 없습니다.")
 
-    manager = auth_service.get_user_toss_manager(current_user)
-    run = await autobuy_service.execute_plan(db, current_user, manager, plan, trigger="MANUAL")
+    run = await autobuy_service.execute_plan(db, current_user, plan, trigger="MANUAL")
     return _to_run_entry(run)
 
 

@@ -31,6 +31,7 @@ def list_users(db: Session = Depends(get_db), _: models.User = Depends(auth_serv
             email=u.email,
             createdAt=u.created_at,
             hasTossCredentials=bool(u.toss_client_id_encrypted and u.toss_api_key_encrypted),
+            hasMeritzCredentials=bool(u.meritz_client_id_encrypted and u.meritz_api_key_encrypted),
             lastTossSyncAt=u.last_toss_sync_at,
             rebalanceMode=u.rebalance_mode or "OFF",
             autoBuyEnabledCount=plan_counts.get(u.id, {"enabled": 0})["enabled"],

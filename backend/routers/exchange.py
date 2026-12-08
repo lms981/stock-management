@@ -44,6 +44,15 @@ async def sync_cash(db: Session = Depends(get_db), current_user: models.User = D
         raise HTTPException(status_code=400, detail="토스 계좌에서 현금 정보를 가져오지 못했습니다.")
     return user
 
+# 메리츠 실제 예수금(현금)을 가져와 잔액을 덮어씀
+@router.post("/sync-cash-meritz", response_model=schemas.UserBalanceResponse)
+async def sync_cash_meritz(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    user = await exchange_service.sync_cash_from_meritz(db, user_id=current_user.id, manager=manager)
+    if user is None:
+        raise HTTPException(status_code=400, detail="메리츠 계좌에서 현금 정보를 가져오지 못했습니다.")
+    return user
+
 # 대시보드/환전 화면에 쓰이는 환율. 오늘 날짜로 수동 설정을 해뒀으면 그 값을 우선 적용하고,
 # 아니면(날짜가 지났으면 자동으로) 실시간 API 값을 그대로 쓴다.
 @router.get("/rate", response_model=schemas.ExchangeRateResponse)

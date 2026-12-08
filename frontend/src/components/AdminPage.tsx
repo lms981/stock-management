@@ -55,6 +55,7 @@ const AdminPage: React.FC = () => {
                   <th className="px-4 py-3">이메일</th>
                   <th className="px-4 py-3">가입일</th>
                   <th className="px-4 py-3">토스 연동</th>
+                  <th className="px-4 py-3">메리츠 연동</th>
                   <th className="px-4 py-3">마지막 동기화</th>
                   <th className="px-4 py-3">리밸런싱</th>
                   <th className="px-4 py-3">자동매수</th>
@@ -67,6 +68,7 @@ const AdminPage: React.FC = () => {
                     <td className="px-4 py-4">{u.email}</td>
                     <td className="px-4 py-4">{u.createdAt ? new Date(u.createdAt).toLocaleDateString('ko-KR') : '-'}</td>
                     <td className="px-4 py-4">{u.hasTossCredentials ? '연동됨' : '-'}</td>
+                    <td className="px-4 py-4">{u.hasMeritzCredentials ? '연동됨' : '-'}</td>
                     <td className="px-4 py-4 text-gray-500 dark:text-gray-400">{formatSyncTime(u.lastTossSyncAt)}</td>
                     <td className="px-4 py-4">
                       <span className={`px-2 py-0.5 rounded-md text-xs font-medium ${REBALANCE_MODE_STYLES[u.rebalanceMode]}`}>
@@ -104,6 +106,10 @@ const AdminPage: React.FC = () => {
                   <div>
                     <div className="text-gray-400 dark:text-gray-500">토스 연동</div>
                     <div className="text-gray-700 dark:text-gray-300">{u.hasTossCredentials ? '연동됨' : '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-gray-400 dark:text-gray-500">메리츠 연동</div>
+                    <div className="text-gray-700 dark:text-gray-300">{u.hasMeritzCredentials ? '연동됨' : '-'}</div>
                   </div>
                   <div>
                     <div className="text-gray-400 dark:text-gray-500">마지막 동기화</div>

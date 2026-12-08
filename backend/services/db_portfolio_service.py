@@ -1,12 +1,14 @@
 import datetime
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
-from typing import List, Optional
+from typing import Dict, List, Optional
 import models
 import schemas
 from services.portfolio_service import sync_toss_portfolio
+from services.meritz_portfolio_service import sync_meritz_portfolio
 from services import fx_service, classification_service
 from toss_client import TossTokenManager
+from meritz_client import MeritzTokenManager
 
 
 def _to_krw(amount: float, currency: str, usd_krw_rate: float) -> float:
@@ -64,86 +66,117 @@ def _to_summary(
     )
 
 
-# 1. 토스 API 동기화 및 DB 업데이트 함수
-async def db_sync_toss_portfolio(db: Session, user_id: int, manager: Optional[TossTokenManager] = None):
-    toss_result = await sync_toss_portfolio(manager=manager)
+# Asset은 manual_quantity/toss_quantity/meritz_quantity 세 컬럼으로 브로커별 보유분을 나누어 기록하고,
+# quantity/average_purchase_price/source는 항상 이 셋으로부터 재계산된 "파생값"이다.
+def _derive_source(manual_qty: float, toss_qty: float, meritz_qty: float) -> str:
+    present = [name for name, qty in (("MANUAL", manual_qty), ("TOSS", toss_qty), ("MERITZ", meritz_qty)) if qty > 1e-9]
+    if len(present) == 1:
+        return present[0]
+    if not present:
+        return "MANUAL"
+    return "MIXED"
 
-    if toss_result.get("status") != "SUCCESS":
-        return {"status": "ERROR", "message": "Failed to fetch Toss portfolio"}
 
-    raw_items = toss_result.get("data", [])
+def _recompute_asset_total(asset: models.Asset) -> None:
+    manual_qty = asset.manual_quantity or 0.0
+    manual_price = asset.manual_purchase_price or 0.0
+    toss_qty = asset.toss_quantity or 0.0
+    toss_price = asset.toss_purchase_price or 0.0
+    meritz_qty = asset.meritz_quantity or 0.0
+    meritz_price = asset.meritz_purchase_price or 0.0
+
+    total_qty = manual_qty + toss_qty + meritz_qty
+    if total_qty > 0:
+        weighted_total = (manual_qty * manual_price) + (toss_qty * toss_price) + (meritz_qty * meritz_price)
+        asset.average_purchase_price = weighted_total / total_qty
+    asset.quantity = total_qty
+    asset.source = _derive_source(manual_qty, toss_qty, meritz_qty)
+    if asset.source == "MANUAL":
+        asset.daily_change_rate = None
+
+
+# 토스/메리츠 동기화 공통 로직 - 브로커별 (quantity, price) 컬럼에만 쓰고 quantity/source는 재계산한다.
+# broker_items: [{"symbol","name","quantity","average_purchase_price","last_price","currency","daily_change_rate"}]
+async def _sync_broker_portfolio(db: Session, user_id: int, broker: str, broker_items: List[Dict]) -> Dict:
+    qty_attr = f"{broker.lower()}_quantity"
+    price_attr = f"{broker.lower()}_purchase_price"
+
     existing_assets = db.query(models.Asset).filter(models.Asset.user_id == user_id).all()
     asset_map = {asset.symbol: asset for asset in existing_assets}
 
-    for t_item in raw_items:
-        symbol = t_item.get("symbol")
-        t_qty = float(t_item.get("quantity", 0))
-        t_avg_price = float(t_item.get("averagePurchasePrice", 0))
-        last_price = float(t_item.get("lastPrice", 0))
-        # 토스가 종목별로 내려주는 실제 거래 통화 (해외주식은 USD)
-        t_currency = t_item.get("currency") or "KRW"
-        # 일간 손익률 - 소수비율(0.0141)로 내려오므로 퍼센트로 변환. 없으면 null 유지
-        daily_rate_raw = t_item.get("dailyProfitLoss", {}).get("rate")
-        daily_change_rate = float(daily_rate_raw) * 100 if daily_rate_raw is not None else None
-
-        if symbol in asset_map:
-            db_asset = asset_map[symbol]
-            m_qty = db_asset.manual_quantity or 0.0
-            m_price = db_asset.manual_purchase_price or 0.0
-
-            # 토스 수량 + 수동 수량 합산
-            total_qty = t_qty + m_qty
-
-            if total_qty > 0:
-                # (토스총액 + 수동총액) / 전체수량
-                weighted_avg = ((t_qty * t_avg_price) + (m_qty * m_price)) / total_qty
-                db_asset.quantity = total_qty
-                db_asset.average_purchase_price = weighted_avg
-
-            db_asset.last_price = last_price
-            db_asset.daily_change_rate = daily_change_rate
-            db_asset.currency = t_currency
-            db_asset.source = "MIXED" if m_qty > 0 else "TOSS"
-
-        else:
-            # 토스에만 있는 신규 종목
-            new_asset = models.Asset(
-                user_id=user_id,
-                symbol=symbol,
-                name=t_item.get("name"),
-                quantity=t_qty,
-                average_purchase_price=t_avg_price,
-                last_price=last_price,
-                daily_change_rate=daily_change_rate,
-                source="TOSS",
-                manual_quantity=0.0,
-                manual_purchase_price=0.0,
-                currency=t_currency
-            )
-            db.add(new_asset)
-
-    # 위 루프는 raw_items(현재 토스 보유 종목)만 순회해서, 전량 매도돼 토스 목록에서 사라진 종목은
-    # 갱신도 삭제도 안 되고 옛날 수량 그대로 DB에 남아있는 문제가 있었다. TOSS/MIXED 소스인 기존 자산 중
-    # 이번 응답에 없는 것들을 여기서 별도로 정리한다 (MANUAL 전용 자산은 애초에 토스 조회 대상이 아니므로 그대로 둔다).
-    raw_symbols = {t_item.get("symbol") for t_item in raw_items}
-    for symbol, db_asset in asset_map.items():
-        if symbol in raw_symbols or db_asset.source not in ("TOSS", "MIXED"):
+    seen_symbols = set()
+    for item in broker_items:
+        symbol = item.get("symbol")
+        if not symbol:
             continue
-        m_qty = db_asset.manual_quantity or 0.0
-        m_price = db_asset.manual_purchase_price or 0.0
-        if m_qty > 0:
-            # 수동 등록분은 남아있으니 그것만 남기고 순수 수동 자산으로 되돌림
-            db_asset.quantity = m_qty
-            db_asset.average_purchase_price = m_price
-            db_asset.source = "MANUAL"
-            db_asset.daily_change_rate = None
-        else:
+        seen_symbols.add(symbol)
+
+        db_asset = asset_map.get(symbol)
+        if db_asset is None:
+            db_asset = models.Asset(user_id=user_id, symbol=symbol, name=item.get("name"))
+            db.add(db_asset)
+            asset_map[symbol] = db_asset
+        elif item.get("name"):
+            db_asset.name = item["name"]
+
+        setattr(db_asset, qty_attr, float(item.get("quantity") or 0))
+        setattr(db_asset, price_attr, float(item.get("average_purchase_price") or 0))
+        db_asset.last_price = float(item.get("last_price") or 0)
+        db_asset.daily_change_rate = item.get("daily_change_rate")
+        db_asset.currency = item.get("currency") or db_asset.currency or "KRW"
+        _recompute_asset_total(db_asset)
+
+    # 이번 동기화 응답에 없는, 이 브로커 보유분이 남아있던 기존 종목은 전량 매도된 것이므로 0으로 정리.
+    for symbol, db_asset in asset_map.items():
+        if symbol in seen_symbols:
+            continue
+        if (getattr(db_asset, qty_attr) or 0.0) <= 0:
+            continue
+        setattr(db_asset, qty_attr, 0.0)
+        setattr(db_asset, price_attr, 0.0)
+        _recompute_asset_total(db_asset)
+        if db_asset.quantity <= 1e-9:
             db.delete(db_asset)
 
+    return {"status": "SUCCESS", "message": "동기화 완료"}
+
+
+# 1. 토스 API 동기화 및 DB 업데이트 함수
+async def db_sync_toss_portfolio(db: Session, user_id: int, manager: Optional[TossTokenManager] = None):
+    toss_result = await sync_toss_portfolio(manager=manager)
+    if toss_result.get("status") != "SUCCESS":
+        return {"status": "ERROR", "message": "Failed to fetch Toss portfolio"}
+
+    broker_items = []
+    for t_item in toss_result.get("data", []):
+        # 일간 손익률 - 소수비율(0.0141)로 내려오므로 퍼센트로 변환. 없으면 null 유지
+        daily_rate_raw = t_item.get("dailyProfitLoss", {}).get("rate")
+        broker_items.append({
+            "symbol": t_item.get("symbol"),
+            "name": t_item.get("name"),
+            "quantity": t_item.get("quantity"),
+            "average_purchase_price": t_item.get("averagePurchasePrice"),
+            "last_price": t_item.get("lastPrice"),
+            "currency": t_item.get("currency") or "KRW",
+            "daily_change_rate": float(daily_rate_raw) * 100 if daily_rate_raw is not None else None,
+        })
+
+    result = await _sync_broker_portfolio(db, user_id, "TOSS", broker_items)
     db.query(models.User).filter(models.User.id == user_id).update({"last_toss_sync_at": datetime.datetime.utcnow()})
     db.commit()
+    return result
 
-    return {"status": "SUCCESS", "message": "동기화 완료"}
+
+# 1-1. 메리츠 API 동기화 및 DB 업데이트 함수 (국내+해외 보유종목을 합쳐서 처리)
+async def db_sync_meritz_portfolio(db: Session, user_id: int, manager: Optional[MeritzTokenManager] = None):
+    meritz_result = await sync_meritz_portfolio(manager=manager)
+    if meritz_result.get("status") != "SUCCESS":
+        return {"status": "ERROR", "message": "Failed to fetch Meritz portfolio"}
+
+    result = await _sync_broker_portfolio(db, user_id, "MERITZ", meritz_result.get("data", []))
+    db.query(models.User).filter(models.User.id == user_id).update({"last_meritz_sync_at": datetime.datetime.utcnow()})
+    db.commit()
+    return result
 
 
 # 2. 수동 자산 추가 - 오직 manual_ 필드만 갱신
@@ -165,21 +198,10 @@ async def create_manual_asset(db: Session, asset_data: schemas.ManualAssetCreate
         existing_asset.manual_purchase_price = ((old_m_qty * old_m_price) + (add_qty * add_price)) / new_m_qty
         existing_asset.manual_quantity = new_m_qty
 
-        # 토스 보유분 = 현재 총수량 - 기존 수동수량, 이를 기준으로 총합 재계산
-        toss_qty = max(0.0, existing_asset.quantity - old_m_qty)
-        toss_price = existing_asset.average_purchase_price
-
-        total_qty = toss_qty + new_m_qty
-        if total_qty > 0:
-            existing_asset.average_purchase_price = (
-                (toss_qty * toss_price) + (new_m_qty * existing_asset.manual_purchase_price)
-            ) / total_qty
-            existing_asset.quantity = total_qty
-
         if asset_data.lastPrice:
             existing_asset.last_price = asset_data.lastPrice
 
-        existing_asset.source = "MIXED" if toss_qty > 0 else "MANUAL"
+        _recompute_asset_total(existing_asset)
 
         db.commit()
         db.refresh(existing_asset)
@@ -252,24 +274,18 @@ async def reduce_manual_asset(db: Session, user_id: int, symbol: str, reduce_qty
     if reduce_qty > asset.manual_quantity:
         raise HTTPException(status_code=400, detail="수동 수량보다 크게 차감할 수 없습니다.")
 
-    old_m_qty = asset.manual_quantity
-    toss_qty = max(0.0, asset.quantity - old_m_qty)
-
     # 수동 수량 차감
     asset.manual_quantity -= reduce_qty
-    asset.quantity = max(0.0, asset.quantity - reduce_qty)
-
-    deleted = False
     if asset.manual_quantity <= 1e-9:
         asset.manual_quantity = 0.0
         asset.manual_purchase_price = 0.0
-        if asset.source == "MANUAL" or toss_qty <= 0:
-            db.delete(asset)
-            deleted = True
-        else:
-            asset.source = "TOSS"
-    else:
-        asset.source = "MIXED" if toss_qty > 0 else "MANUAL"
+
+    _recompute_asset_total(asset)
+
+    deleted = False
+    if asset.quantity <= 1e-9:
+        db.delete(asset)
+        deleted = True
 
     db.commit()
 

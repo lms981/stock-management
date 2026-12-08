@@ -226,6 +226,7 @@ class UserProfileResponse(BaseModel):
     username: str
     email: str
     hasTossCredentials: bool
+    hasMeritzCredentials: bool = False
     isAdmin: bool = False
 
 # 관리자 페이지 - 가입한 사용자 목록 (조회 전용)
@@ -235,6 +236,7 @@ class AdminUserResponse(BaseModel):
     email: str
     createdAt: Optional[datetime] = None
     hasTossCredentials: bool
+    hasMeritzCredentials: bool = False
     lastTossSyncAt: Optional[datetime] = None
     rebalanceMode: str  # OFF, NOTIFY_ONLY, AUTO
     autoBuyEnabledCount: int
@@ -244,6 +246,11 @@ class AdminUserResponse(BaseModel):
 class TossCredentialsUpdate(BaseModel):
     toss_client_id: str = Field(..., min_length=1)
     toss_api_key: str = Field(..., min_length=1)
+
+# 사용자별 메리츠 API 키 등록 요청 타입 (서버에 암호화되어 저장됨)
+class MeritzCredentialsUpdate(BaseModel):
+    meritz_client_id: str = Field(..., min_length=1)
+    meritz_api_key: str = Field(..., min_length=1)
 
 # AI(Gemini) 포트폴리오 분석 응답 타입 - 참고용 코멘터리이며 투자 자문이 아님
 class PortfolioAiAnalysisResponse(BaseModel):
@@ -294,6 +301,7 @@ class CashGroupResponse(BaseModel):
 class RebalanceTargetInput(BaseModel):
     symbol: str = Field(..., min_length=1)
     targetWeightPct: float = Field(..., ge=0, le=100)
+    broker: str = Field("TOSS", pattern="^(TOSS|MERITZ)$")  # 실행 시 이 증권사 계좌로 주문
 
 class RebalanceTargetsUpdate(BaseModel):
     targets: List[RebalanceTargetInput]
@@ -303,6 +311,7 @@ class RebalanceTargetResponse(BaseModel):
     symbol: str
     name: Optional[str] = None
     currency: Optional[str] = None
+    broker: str = "TOSS"
     currentWeightPct: float
     targetWeightPct: float
     driftPct: float
@@ -350,6 +359,7 @@ class AutoBuyPlanCreate(BaseModel):
     buyMode: str = Field(..., pattern="^(AMOUNT|QUANTITY)$")
     amountUsd: Optional[float] = Field(None, gt=0)   # AMOUNT 모드 (해외주식 소수점은 달러 기준)
     quantity: Optional[float] = Field(None, gt=0)     # QUANTITY 모드
+    broker: str = Field("TOSS", pattern="^(TOSS|MERITZ)$")  # 실행 시 이 증권사 계좌로 주문
     frequency: str = Field(..., pattern="^(DAILY|WEEKLY|MONTHLY|CUSTOM_DAYS)$")
     weekday: Optional[int] = Field(None, ge=0, le=6)   # WEEKLY: 0=월 ... 6=일
     dayOfMonth: Optional[int] = Field(None, ge=1, le=31)  # MONTHLY
@@ -384,6 +394,7 @@ class AutoBuyPlanResponse(BaseModel):
     buyMode: str
     amountUsd: Optional[float] = None
     quantity: Optional[float] = None
+    broker: str = "TOSS"
     frequency: str
     weekday: Optional[int] = None
     dayOfMonth: Optional[int] = None

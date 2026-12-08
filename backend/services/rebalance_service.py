@@ -5,13 +5,15 @@ import math
 import logging
 import datetime
 from typing import Any, Dict, List, Optional
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 import models
 import security
-from services import fx_service, slack_service
+from services import auth_service, fx_service, slack_service
 from services.autobuy_service import split_amount, FEE_FREE_THRESHOLD_USD, ORDER_CALL_DELAY_SECONDS
 from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_sellable_quantity
+import meritz_client
 
 logger = logging.getLogger(__name__)
 
@@ -35,26 +37,31 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
     total_value_krw = 0.0
     for asset in assets:
         fx = rate if asset.currency == "USD" else 1.0
-        toss_quantity = max(0.0, asset.quantity - (asset.manual_quantity or 0.0))
+        toss_quantity = asset.toss_quantity or 0.0
+        meritz_quantity = asset.meritz_quantity or 0.0
         full_value_krw = asset.quantity * asset.last_price * fx
-        toss_value_krw = toss_quantity * asset.last_price * fx
-        value_krw = full_value_krw if user.rebalance_scope == "ALL_ASSETS" else toss_value_krw
+        # "증권사 연동 자산"(토스+메리츠, 수동입력 제외) 가치 - scope=TOSS_ONLY일 때 비중 계산의 분자/분모로 쓰임
+        broker_value_krw = (toss_quantity + meritz_quantity) * asset.last_price * fx
+        value_krw = full_value_krw if user.rebalance_scope == "ALL_ASSETS" else broker_value_krw
 
         asset_info[asset.symbol] = {
             "name": asset.name,
             "currency": asset.currency,
             "lastPrice": asset.last_price,
             "tossQuantity": toss_quantity,
-            "tossValueKrw": toss_value_krw,
+            "meritzQuantity": meritz_quantity,
             "valueKrw": value_krw,
         }
         total_value_krw += value_krw
 
-    # My Stock 화면의 비중 계산과 맞추기 위해 현금도 분모에 포함한다 (scope에 따라 토스분만/전체 구분은 종목과 동일하게 적용).
+    # My Stock 화면의 비중 계산과 맞추기 위해 현금도 분모에 포함한다 (scope에 따라 증권사연동분만/전체 구분은 종목과 동일하게 적용).
     if user.rebalance_scope == "ALL_ASSETS":
         cash_value_krw = (user.krw_balance or 0.0) + (user.usd_balance or 0.0) * rate
     else:
-        cash_value_krw = (user.toss_krw_balance or 0.0) + (user.toss_usd_balance or 0.0) * rate
+        cash_value_krw = (
+            (user.toss_krw_balance or 0.0) + (user.meritz_krw_balance or 0.0)
+            + ((user.toss_usd_balance or 0.0) + (user.meritz_usd_balance or 0.0)) * rate
+        )
     total_value_krw += cash_value_krw
 
     plan: List[Dict[str, Any]] = []
@@ -68,7 +75,8 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
                 "name": "현금",
                 "currency": None,
                 "lastPrice": None,
-                "tossQuantity": 0.0,
+                "broker": target.broker or "TOSS",
+                "brokerQuantity": 0.0,
                 "currentWeightPct": round(cash_weight_pct, 2),
                 "targetWeightPct": target.target_weight_pct,
                 "driftPct": round(cash_weight_pct - target.target_weight_pct, 2),
@@ -83,8 +91,15 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
 
         info = asset_info.get(target.symbol, {
             "name": None, "currency": None, "lastPrice": None,
-            "tossQuantity": 0.0, "tossValueKrw": 0.0, "valueKrw": 0.0,
+            "tossQuantity": 0.0, "meritzQuantity": 0.0, "valueKrw": 0.0,
         })
+        broker = target.broker or "TOSS"
+        # 매도 가능 상한은 "이 타겟이 지정한 증권사"에 실제로 보유한 수량만큼으로 제한한다.
+        # (토스+메리츠 합산 보유라도, 메리츠로 지정된 타겟은 메리츠 계좌 보유분만 팔 수 있음)
+        broker_qty = info["meritzQuantity"] if broker == "MERITZ" else info["tossQuantity"]
+        fx_local = rate if info["currency"] == "USD" else 1.0
+        broker_value_krw = broker_qty * (info["lastPrice"] or 0) * fx_local
+
         current_value_krw = info["valueKrw"]
         current_weight_pct = (current_value_krw / total_value_krw * 100) if total_value_krw > 0 else 0.0
         drift_pct = current_weight_pct - target.target_weight_pct
@@ -95,7 +110,8 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
             "name": info["name"],
             "currency": info["currency"],
             "lastPrice": info["lastPrice"],
-            "tossQuantity": info["tossQuantity"],
+            "broker": broker,
+            "brokerQuantity": broker_qty,
             "currentWeightPct": round(current_weight_pct, 2),
             "targetWeightPct": target.target_weight_pct,
             "driftPct": round(drift_pct, 2),
@@ -110,14 +126,14 @@ async def compute_plan(db: Session, user: models.User) -> List[Dict[str, Any]]:
                 item["action"] = "BUY"
                 item["tradeValueKrw"] = round(delta_krw, 2)
             else:
-                sell_value = min(abs(delta_krw), info["tossValueKrw"])
+                sell_value = min(abs(delta_krw), broker_value_krw)
                 if sell_value > 0:
                     item["action"] = "SELL"
                     item["tradeValueKrw"] = round(sell_value, 2)
-                    if abs(delta_krw) - info["tossValueKrw"] > 1:
-                        item["note"] = "수동 등록분이라 매도 가능한 토스 보유 수량이 부족해 일부만 조정됩니다."
-                elif info["tossValueKrw"] <= 0:
-                    item["note"] = "전량 수동 등록분이라 매도할 토스 보유 수량이 없어 조정하지 못했습니다."
+                    if abs(delta_krw) - broker_value_krw > 1:
+                        item["note"] = f"수동/타 증권사 보유분이 섞여 있어 {broker} 계좌에서 매도 가능한 수량이 부족해 일부만 조정됩니다."
+                elif broker_value_krw <= 0:
+                    item["note"] = f"{broker} 계좌에 매도할 보유 수량이 없어 조정하지 못했습니다."
 
         # 슬랙 알림에 "몇 주 매수/매도" 상세를 보여주기 위한 예상 수량 (실제 주문 수량과 동일한 방식으로 계산)
         item["estimatedQuantity"] = None
@@ -175,10 +191,41 @@ async def _submit_order_group(account_seq: int, payloads: List[Dict[str, Any]], 
     return {"orderIds": order_ids, "error": last_error, "total": len(payloads)}
 
 
+# 메리츠 국내주식 주문 버전 - side("BUY"/"SELL")별로 buy/sell 엔드포인트가 분리되어 있어 토스와 다른 함수로 분리.
+async def _submit_order_group_meritz(side: str, payloads: List[Dict[str, Any]], manager: Optional[meritz_client.MeritzTokenManager]) -> Dict[str, Any]:
+    order_ids: List[str] = []
+    last_error: Optional[str] = None
+    for i, payload in enumerate(payloads):
+        try:
+            result = await meritz_client.create_order(side, payload, manager=manager)
+            if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+                last_error = result.get("rsp_msg") or result.get("message") or "주문 실패"
+            else:
+                order_no = (result.get("data") or {}).get("oder_no")
+                if order_no:
+                    order_ids.append(str(order_no))
+        except Exception as e:
+            last_error = str(e)
+        if i < len(payloads) - 1:
+            await asyncio.sleep(ORDER_CALL_DELAY_SECONDS)
+    return {"orderIds": order_ids, "error": last_error, "total": len(payloads)}
+
+
+# 타겟이 지정한 증권사의 실행 컨텍스트(토큰 매니저 + 토스의 경우 계좌 식별자)를 준비한다.
+# 연동이 안 돼 있으면 auth_service가 HTTPException을 던지므로 호출부에서 그대로 item["error"]로 흡수한다.
+async def _get_broker_context(user: models.User, broker: str) -> Dict[str, Any]:
+    if broker == "MERITZ":
+        return {"broker": "MERITZ", "manager": auth_service.get_user_meritz_manager(user)}
+    manager = auth_service.get_user_toss_manager(user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise RuntimeError("연동된 토스 계좌를 찾을 수 없습니다.")
+    return {"broker": "TOSS", "manager": manager, "account_seq": account_seq}
+
+
 async def execute_plan(
     db: Session,
     user: models.User,
-    manager: Optional[TossTokenManager],
     plan: List[Dict[str, Any]],
     mode: str,
     trigger: str,
@@ -190,23 +237,34 @@ async def execute_plan(
 
     if mode == "AUTO" and actionable:
         rate, _ = await fx_service.get_usd_krw_rate()
-        account_seq = await get_primary_account_seq(manager=manager)
-        if not account_seq:
-            for item in actionable:
-                item["error"] = "연동된 토스 계좌를 찾을 수 없습니다."
-        else:
-            cap = user.rebalance_trade_cap_krw
-            running_total = 0.0
-            for item in actionable:
-                if cap is not None and running_total + item["tradeValueKrw"] > cap:
-                    item["result"] = "SKIPPED_CAP"
+        cap = user.rebalance_trade_cap_krw
+        running_total = 0.0
+        broker_ctx_cache: Dict[str, Dict[str, Any]] = {}
+
+        for item in actionable:
+            if cap is not None and running_total + item["tradeValueKrw"] > cap:
+                item["result"] = "SKIPPED_CAP"
+                continue
+
+            broker = item.get("broker") or "TOSS"
+            try:
+                ctx = broker_ctx_cache.get(broker)
+                if ctx is None:
+                    ctx = await _get_broker_context(user, broker)
+                    broker_ctx_cache[broker] = ctx
+
+                is_usd = item["currency"] == "USD"
+                if broker == "MERITZ" and is_usd:
+                    # 메리츠 해외주식은 주문 시 거래소 코드(NYSE/NASDAQ 등)가 필요한데 자동 판단할 방법이 없어
+                    # 자동 리밸런싱 대상에서 제외한다 (Trade 화면에서 거래소를 직접 선택해 수동 주문은 가능).
+                    item["error"] = "메리츠 해외주식은 거래소 지정이 필요해 자동 매수/매도를 지원하지 않습니다."
                     continue
 
-                try:
-                    is_usd = item["currency"] == "USD"
-                    # 분할(9.9달러 이하) 매수/매도는 해외주식에만 의미가 있음 (국내는 소수점 거래 자체가 없음)
-                    use_split = is_usd and bool(user.rebalance_split_fee_free)
+                # 분할(9.9달러 이하) 매수/매도는 토스 해외주식에만 의미가 있음 (국내는 소수점 거래 자체가 없음)
+                use_split = is_usd and bool(user.rebalance_split_fee_free)
 
+                if broker == "TOSS":
+                    account_seq = ctx["account_seq"]
                     if item["action"] == "BUY":
                         if is_usd:
                             amount = round(item["tradeValueKrw"] / rate, 2)
@@ -224,7 +282,7 @@ async def execute_plan(
                                 else []
                             )
                     else:  # SELL - 매도 가능 수량을 실시간으로 다시 확인해서 절대 초과 매도하지 않는다
-                        sellable_result = await get_sellable_quantity(account_seq, item["symbol"], manager=manager)
+                        sellable_result = await get_sellable_quantity(account_seq, item["symbol"], manager=ctx["manager"])
                         sellable_qty = (
                             float(sellable_result.get("result", {}).get("sellableQuantity", 0))
                             if sellable_result.get("status") != "ERROR" else 0.0
@@ -234,7 +292,7 @@ async def execute_plan(
                         # 가공하면 아주 미세한 잔량이 남아 "매도 가능 수량 부족"이나 "최소 잔여 주문 수량"
                         # 오류가 날 수 있다. 분할매도(9.9달러 이하 무료 옵션)를 켠 경우는 여러 건으로 쪼개야 해서
                         # 이 방식을 적용할 수 없어 기존 계산 방식을 그대로 쓴다.
-                        full_liquidation = item["targetWeightPct"] == 0 and item["tossQuantity"] >= sellable_qty and not use_split
+                        full_liquidation = item["targetWeightPct"] == 0 and item["brokerQuantity"] >= sellable_qty and not use_split
                         if full_liquidation:
                             # 국내주식은 소수점 거래가 없으므로 정수 문자열로("10.0"이 아니라 "10")
                             qty_str = (str(sellable_qty) if is_usd else str(int(sellable_qty))) if sellable_qty > 0 else None
@@ -244,7 +302,7 @@ async def execute_plan(
                                 else []
                             )
                         else:
-                            raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["tossQuantity"])
+                            raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], sellable_qty, item["brokerQuantity"])
                             if use_split:
                                 value_chunks = split_amount(raw_qty * item["lastPrice"])
                                 payloads = []
@@ -264,20 +322,55 @@ async def execute_plan(
                         item["result"] = "SKIPPED_ZERO_QTY"
                         continue
 
-                    outcome = await _submit_order_group(account_seq, payloads, manager)
-                    if outcome["orderIds"]:
-                        item["orderId"] = outcome["orderIds"][0]
-                        running_total += item["tradeValueKrw"]
-                        if len(outcome["orderIds"]) < outcome["total"]:
-                            partial_note = f"분할 주문 {outcome['total']}건 중 {len(outcome['orderIds'])}건만 체결됨"
-                            item["note"] = f"{item['note']} · {partial_note}" if item.get("note") else partial_note
-                        if item["action"] == "SELL":
-                            await asyncio.sleep(SELL_SETTLEMENT_DELAY_SECONDS)
+                    outcome = await _submit_order_group(account_seq, payloads, ctx["manager"])
+
+                else:  # MERITZ - 국내주식만 (해외는 위에서 이미 걸러짐)
+                    meritz_iscd = f"A{item['symbol']}"
+                    if item["action"] == "BUY":
+                        qty_str = _order_quantity_str(item["tradeValueKrw"] / item["lastPrice"], allow_fraction=False)
+                        side = "BUY"
                     else:
-                        item["error"] = outcome["error"] or "주문 실패"
-                except Exception as e:  # 개별 종목 실패는 나머지 실행을 막지 않는다
-                    logger.error(f"[Rebalance] {item['symbol']} 주문 처리 중 예외: {e}")
-                    item["error"] = str(e)
+                        # 매도가능수량 조회 API가 없어 DB에 동기화된 메리츠 보유수량(brokerQuantity)을 상한으로 쓴다.
+                        raw_qty = min(item["tradeValueKrw"] / item["lastPrice"], item["brokerQuantity"])
+                        qty_str = _order_quantity_str(raw_qty, allow_fraction=False)
+                        side = "SELL"
+
+                    payloads = (
+                        [{
+                            "iscd": meritz_iscd,
+                            "oder_unpr": "0",
+                            "odqt": qty_str,
+                            "oder_cls_code": "05",       # 시장가
+                            "oder_cond_cls_code": "0",   # 일반
+                            "orgl_oder_no": 0,
+                            "whol_rctf_cncl_yn": "N",
+                            "exch_kind_code": "01",      # KRX
+                        }]
+                        if qty_str
+                        else []
+                    )
+
+                    if not payloads:
+                        item["result"] = "SKIPPED_ZERO_QTY"
+                        continue
+
+                    outcome = await _submit_order_group_meritz(side, payloads, ctx["manager"])
+
+                if outcome["orderIds"]:
+                    item["orderId"] = outcome["orderIds"][0]
+                    running_total += item["tradeValueKrw"]
+                    if len(outcome["orderIds"]) < outcome["total"]:
+                        partial_note = f"분할 주문 {outcome['total']}건 중 {len(outcome['orderIds'])}건만 체결됨"
+                        item["note"] = f"{item['note']} · {partial_note}" if item.get("note") else partial_note
+                    if item["action"] == "SELL":
+                        await asyncio.sleep(SELL_SETTLEMENT_DELAY_SECONDS)
+                else:
+                    item["error"] = outcome["error"] or "주문 실패"
+            except HTTPException as e:  # 해당 증권사가 연동되어 있지 않음
+                item["error"] = str(e.detail)
+            except Exception as e:  # 개별 종목 실패는 나머지 실행을 막지 않는다
+                logger.error(f"[Rebalance] {item['symbol']} 주문 처리 중 예외: {e}")
+                item["error"] = str(e)
 
     if not actionable:
         status = "NO_ACTION"

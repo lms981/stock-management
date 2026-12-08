@@ -13,3 +13,7 @@ ENCRYPTION_KEY=
 KEYCLOAK_URL=http://172.30.1.30:8180
 KEYCLOAK_REALM=portfolio-engine
 KEYCLOAK_CLIENT_ID=portfolio-engine-frontend
+
+# 메리츠증권 Open API - 거의 모든 호출에 발신 단말의 MAC 주소(구분자 없이 12자리)가 필요함.
+# 사용자별 키가 아니라 "이 백엔드 서버"의 물리 네트워크 인터페이스 MAC이므로 서버마다 한 번만 설정.
+MERITZ_MAC_ADDRESS=

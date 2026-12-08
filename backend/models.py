@@ -29,16 +29,22 @@ class Asset(Base):
     user_id = Column(Integer)
     symbol = Column(String)
     name = Column(String)
-    quantity = Column(Float, default=0.0)             # 총 수량 (토스 + 수동)
+    quantity = Column(Float, default=0.0)             # 총 수량 (manual + toss + meritz)
     average_purchase_price = Column(Float, default=0.0) # 총 가중평균 평단가
-    
+
     # 🌟 수동 입력분만 따로 기록해두는 컬럼 추가!
     manual_quantity = Column(Float, default=0.0)
     manual_purchase_price = Column(Float, default=0.0)
-    
+
+    # 브로커별 보유분 - quantity = manual_quantity + toss_quantity + meritz_quantity 가 항상 성립
+    toss_quantity = Column(Float, default=0.0)
+    toss_purchase_price = Column(Float, default=0.0)
+    meritz_quantity = Column(Float, default=0.0)
+    meritz_purchase_price = Column(Float, default=0.0)
+
     last_price = Column(Float, default=0.0)
-    daily_change_rate = Column(Float, nullable=True)  # 오늘 등락률(%). 토스 동기화 종목만 값이 있음 (수동 자산은 null)
-    source = Column(String, default="MANUAL")         # MANUAL, TOSS, MIXED
+    daily_change_rate = Column(Float, nullable=True)  # 오늘 등락률(%). 토스/메리츠 동기화 종목만 값이 있음 (수동 자산은 null)
+    source = Column(String, default="MANUAL")         # MANUAL, TOSS, MERITZ, MIXED(2개 이상 소스가 섞임)
     currency = Column(String, default="KRW")
 
     group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)  # 사용자 정의 그룹 (없으면 미분류)
@@ -66,6 +72,8 @@ class User(Base):
     usd_balance = Column(Float, default=0.0)
     toss_krw_balance = Column(Float, default=0.0)
     toss_usd_balance = Column(Float, default=0.0)
+    meritz_krw_balance = Column(Float, default=0.0)
+    meritz_usd_balance = Column(Float, default=0.0)
     manual_krw_balance = Column(Float, default=0.0)
     manual_usd_balance = Column(Float, default=0.0)
 
@@ -82,9 +90,13 @@ class User(Base):
     toss_client_id_encrypted = Column(String, nullable=True)
     toss_api_key_encrypted = Column(String, nullable=True)
 
+    # 사용자별 메리츠 API 키 (토스와 동일하게 Fernet 암호화 저장)
+    meritz_client_id_encrypted = Column(String, nullable=True)
+    meritz_api_key_encrypted = Column(String, nullable=True)
+
     # 자동 리밸런싱 설정
     rebalance_mode = Column(String, default="OFF")              # OFF, NOTIFY_ONLY, AUTO
-    rebalance_scope = Column(String, default="TOSS_ONLY")        # TOSS_ONLY, ALL_ASSETS
+    rebalance_scope = Column(String, default="TOSS_ONLY")        # TOSS_ONLY(=증권사 연동 자산 전체, 토스+메리츠), ALL_ASSETS
     rebalance_drift_threshold_pct = Column(Float, default=3.0)   # 목표 대비 이 %p 이상 벗어난 종목만 대상
     rebalance_trade_cap_krw = Column(Float, nullable=True)       # AUTO 모드 1회 총 거래금액 상한 (원화 환산)
     rebalance_schedule_time = Column(String, nullable=True)      # "HH:MM" (KST). null이면 자동 스케줄 비활성
@@ -101,8 +113,9 @@ class User(Base):
     cash_krw_group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)
     cash_usd_group_id = Column(Integer, ForeignKey("holding_groups.id"), nullable=True)
 
-    # 마지막으로 토스 동기화(자동/수동 공통)가 성공한 시각 - Admin 페이지에서 유저별 상태 확인용
+    # 마지막으로 토스/메리츠 동기화(자동/수동 공통)가 성공한 시각 - Admin 페이지에서 유저별 상태 확인용
     last_toss_sync_at = Column(DateTime, nullable=True)
+    last_meritz_sync_at = Column(DateTime, nullable=True)
 
     # 매일 아침 자산 요약 Slack 알림
     daily_summary_enabled = Column(Boolean, default=False)
@@ -181,6 +194,7 @@ class RebalanceTarget(Base):
     user_id = Column(Integer, index=True, nullable=False)
     symbol = Column(String, nullable=False)
     target_weight_pct = Column(Float, nullable=False)  # 0~100
+    broker = Column(String, default="TOSS")            # TOSS, MERITZ - 실행 시 이 증권사 계좌로 주문
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
@@ -208,6 +222,7 @@ class AutoBuyPlan(Base):
     buy_mode = Column(String, nullable=False)          # AMOUNT(금액/소수점), QUANTITY(수량/정수주)
     amount_usd = Column(Float, nullable=True)           # AMOUNT 모드 (해외주식 소수점은 달러 기준)
     quantity = Column(Float, nullable=True)              # QUANTITY 모드
+    broker = Column(String, default="TOSS")              # TOSS, MERITZ - 실행 시 이 증권사 계좌로 주문
     frequency = Column(String, nullable=False)           # DAILY, WEEKLY, MONTHLY, CUSTOM_DAYS
     weekday = Column(Integer, nullable=True)              # WEEKLY: 0=월 ... 6=일
     day_of_month = Column(Integer, nullable=True)         # MONTHLY: 1~31 (짧은 달은 말일로 클램프)

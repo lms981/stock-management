@@ -48,6 +48,11 @@ def run_startup_migrations():
             "password_hash": "VARCHAR",
             "toss_client_id_encrypted": "VARCHAR",
             "toss_api_key_encrypted": "VARCHAR",
+            "meritz_client_id_encrypted": "VARCHAR",
+            "meritz_api_key_encrypted": "VARCHAR",
+            "meritz_krw_balance": "FLOAT DEFAULT 0.0",
+            "meritz_usd_balance": "FLOAT DEFAULT 0.0",
+            "last_meritz_sync_at": "TIMESTAMP",
             "rebalance_mode": "VARCHAR DEFAULT 'OFF'",
             "rebalance_scope": "VARCHAR DEFAULT 'TOSS_ONLY'",
             "rebalance_drift_threshold_pct": "FLOAT DEFAULT 3.0",
@@ -73,12 +78,22 @@ def run_startup_migrations():
         "assets": {
             "group_id": "INTEGER",
             "daily_change_rate": "FLOAT",
+            "toss_quantity": "FLOAT DEFAULT 0.0",
+            "toss_purchase_price": "FLOAT DEFAULT 0.0",
+            "meritz_quantity": "FLOAT DEFAULT 0.0",
+            "meritz_purchase_price": "FLOAT DEFAULT 0.0",
         },
         "symbol_classifications": {
             "logo_url": "VARCHAR",
         },
         "auto_buy_runs": {
             "symbol": "VARCHAR",
+        },
+        "rebalance_targets": {
+            "broker": "VARCHAR DEFAULT 'TOSS'",
+        },
+        "auto_buy_plans": {
+            "broker": "VARCHAR DEFAULT 'TOSS'",
         },
     }
 
@@ -97,3 +112,16 @@ def run_startup_migrations():
                         conn.execute(text("UPDATE users SET manual_krw_balance = krw_balance"))
                     if table == "users" and column == "manual_usd_balance":
                         conn.execute(text("UPDATE users SET manual_usd_balance = usd_balance"))
+                    # toss_quantity/toss_purchase_price를 처음 추가하는 시점엔, 기존에 암묵적으로
+                    # "quantity - manual_quantity"로 계산되던 토스분을 명시 컬럼으로 그대로 이어받는다
+                    # (다음 토스 동기화 때 다시 정확히 재계산됨). 두 컬럼이 아직 함께 존재하지 않을 수 있어
+                    # 각 컬럼이 추가되는 시점에 그 컬럼만 채우는 별개의 UPDATE로 나눈다.
+                    if table == "assets" and column == "toss_quantity":
+                        conn.execute(text(
+                            "UPDATE assets SET toss_quantity = GREATEST(quantity - COALESCE(manual_quantity, 0), 0) "
+                            "WHERE source IN ('TOSS', 'MIXED')"
+                        ))
+                    if table == "assets" and column == "toss_purchase_price":
+                        conn.execute(text(
+                            "UPDATE assets SET toss_purchase_price = average_purchase_price WHERE source IN ('TOSS', 'MIXED')"
+                        ))

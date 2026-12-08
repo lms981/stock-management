@@ -33,6 +33,11 @@ async def ad_toss_portfolio(db: Session = Depends(get_db), current_user: models.
     manager = auth_service.get_user_toss_manager(current_user)
     return await db_portfolio_service.db_sync_toss_portfolio(db, user_id=current_user.id, manager=manager)
 
+@router.get("/sync-meritz")
+async def sync_meritz_data(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    return await db_portfolio_service.db_sync_meritz_portfolio(db=db, user_id=current_user.id, manager=manager)
+
 # 수동 자산 등록
 @router.post("/manual", response_model=schemas.AssetSummaryResponse)
 async def add_manual_asset(asset_data: schemas.ManualAssetCreate, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):

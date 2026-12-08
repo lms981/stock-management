@@ -18,6 +18,7 @@ import {
   type RebalanceRunEntry,
   type AssetSummary,
   type UserBalance,
+  type RebalanceBroker,
 } from '../api';
 import SymbolAutocompleteInput from './SymbolAutocompleteInput';
 import Pagination from './Pagination';
@@ -68,7 +69,7 @@ const STATUS_STYLES: Record<string, string> = {
   ERROR: 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400',
 };
 
-type TargetRow = { symbol: string; targetWeightPct: string };
+type TargetRow = { symbol: string; targetWeightPct: string; broker: RebalanceBroker };
 
 const RebalanceManager: React.FC = () => {
   // 설정
@@ -129,7 +130,7 @@ const RebalanceManager: React.FC = () => {
     return getRebalanceTargets()
       .then(res => {
         setTargets(res);
-        setTargetRows(res.map(t => ({ symbol: t.symbol, targetWeightPct: String(t.targetWeightPct) })));
+        setTargetRows(res.map(t => ({ symbol: t.symbol, targetWeightPct: String(t.targetWeightPct), broker: t.broker })));
       })
       .catch(err => setTargetsError(extractErrorMessage(err, '목표 비중을 불러오지 못했습니다.')))
       .finally(() => setTargetsLoading(false));
@@ -184,10 +185,12 @@ const RebalanceManager: React.FC = () => {
     }
   };
 
-  const handleAddRow = () => setTargetRows(rows => [...rows, { symbol: '', targetWeightPct: '' }]);
+  const handleAddRow = () => setTargetRows(rows => [...rows, { symbol: '', targetWeightPct: '', broker: 'TOSS' }]);
   const hasCashRow = targetRows.some(r => r.symbol.trim().toUpperCase() === 'CASH');
   const handleAddCashRow = () =>
-    setTargetRows(rows => (rows.some(r => r.symbol.trim().toUpperCase() === 'CASH') ? rows : [...rows, { symbol: 'CASH', targetWeightPct: '' }]));
+    setTargetRows(rows =>
+      rows.some(r => r.symbol.trim().toUpperCase() === 'CASH') ? rows : [...rows, { symbol: 'CASH', targetWeightPct: '', broker: 'TOSS' }]
+    );
   const handleRemoveRow = (idx: number) => setTargetRows(rows => rows.filter((_, i) => i !== idx));
   const handleRowChange = (idx: number, field: keyof TargetRow, value: string) =>
     setTargetRows(rows => rows.map((row, i) => (i === idx ? { ...row, [field]: value } : row)));
@@ -195,7 +198,7 @@ const RebalanceManager: React.FC = () => {
   const handleSaveTargets = async () => {
     setTargetsError(null);
     const cleaned = targetRows
-      .map(r => ({ symbol: r.symbol.trim().toUpperCase(), targetWeightPct: Number(r.targetWeightPct) }))
+      .map(r => ({ symbol: r.symbol.trim().toUpperCase(), targetWeightPct: Number(r.targetWeightPct), broker: r.broker }))
       .filter(r => r.symbol.length > 0);
 
     for (const r of cleaned) {
@@ -214,7 +217,7 @@ const RebalanceManager: React.FC = () => {
     try {
       const res = await updateRebalanceTargets(cleaned);
       setTargets(res);
-      setTargetRows(res.map(t => ({ symbol: t.symbol, targetWeightPct: String(t.targetWeightPct) })));
+      setTargetRows(res.map(t => ({ symbol: t.symbol, targetWeightPct: String(t.targetWeightPct), broker: t.broker })));
     } catch (err) {
       setTargetsError(extractErrorMessage(err, '목표 비중 저장에 실패했습니다.'));
     } finally {
@@ -284,7 +287,7 @@ const RebalanceManager: React.FC = () => {
                 onClick={() => setScope('TOSS_ONLY')}
                 className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${scope === 'TOSS_ONLY' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
               >
-                토스 보유분만
+                증권사 연동분만(토스+메리츠)
               </button>
               <button
                 type="button"
@@ -372,6 +375,7 @@ const RebalanceManager: React.FC = () => {
                 <thead className="text-xs text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                   <tr>
                     <th className="px-2 py-2 w-28">종목코드</th>
+                    <th className="px-2 py-2 w-20">증권사</th>
                     <th className="px-2 py-2 w-20">목표 비중 (%)</th>
                     <th className="px-2 py-2">현재 비중</th>
                     <th className="px-2 py-2">드리프트</th>
@@ -398,6 +402,16 @@ const RebalanceManager: React.FC = () => {
                               className={inputClass}
                             />
                           )}
+                        </td>
+                        <td className="px-2 py-2">
+                          <select
+                            value={row.broker}
+                            onChange={e => handleRowChange(idx, 'broker', e.target.value)}
+                            className={inputClass}
+                          >
+                            <option value="TOSS">토스</option>
+                            <option value="MERITZ">메리츠</option>
+                          </select>
                         </td>
                         <td className="px-2 py-2">
                           <input
@@ -479,7 +493,18 @@ const RebalanceManager: React.FC = () => {
                         <Trash2 size={14} />
                       </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-4 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-gray-400 dark:text-gray-500 mb-1">증권사</label>
+                        <select
+                          value={row.broker}
+                          onChange={e => handleRowChange(idx, 'broker', e.target.value)}
+                          className={inputClass}
+                        >
+                          <option value="TOSS">토스</option>
+                          <option value="MERITZ">메리츠</option>
+                        </select>
+                      </div>
                       <div>
                         <label className="block text-[11px] text-gray-400 dark:text-gray-500 mb-1">목표 비중 (%)</label>
                         <input

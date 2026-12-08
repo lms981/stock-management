@@ -18,6 +18,7 @@ DAILY_SUMMARY_CHECK_INTERVAL_SECONDS = 60
 KST_OFFSET = datetime.timedelta(hours=9)
 
 _task: Optional[asyncio.Task] = None
+_meritz_sync_task: Optional[asyncio.Task] = None
 _rebalance_task: Optional[asyncio.Task] = None
 _autobuy_task: Optional[asyncio.Task] = None
 _snapshot_task: Optional[asyncio.Task] = None
@@ -50,6 +51,36 @@ async def _sync_loop():
                 db.close()
         except Exception as e:
             logger.error(f"[HoldingsSync] 동기화 루프 중 예외 발생: {e}")
+
+        await asyncio.sleep(SYNC_INTERVAL_SECONDS)
+
+
+# 토스와 동일한 패턴으로, 메리츠 API를 연동해둔 유저만 대상으로 60초마다 보유종목을 동기화한다.
+async def _meritz_sync_loop():
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                users = (
+                    db.query(models.User)
+                    .filter(
+                        models.User.meritz_client_id_encrypted.isnot(None),
+                        models.User.meritz_api_key_encrypted.isnot(None),
+                    )
+                    .all()
+                )
+                for user in users:
+                    try:
+                        manager = auth_service.get_user_meritz_manager(user)
+                        result = await db_portfolio_service.db_sync_meritz_portfolio(db, user_id=user.id, manager=manager)
+                        if result.get("status") == "ERROR":
+                            logger.warning(f"[HoldingsSync] user={user.id} 메리츠 자동 동기화 실패: {result.get('message')}")
+                    except Exception as e:
+                        logger.error(f"[HoldingsSync] user={user.id} 메리츠 동기화 중 예외 발생: {e}")
+            finally:
+                db.close()
+        except Exception as e:
+            logger.error(f"[HoldingsSync] 메리츠 동기화 루프 중 예외 발생: {e}")
 
         await asyncio.sleep(SYNC_INTERVAL_SECONDS)
 
@@ -88,9 +119,8 @@ async def _rebalance_loop():
                             due = True
 
                         if due and current_hm >= user.rebalance_schedule_time:
-                            manager = auth_service.get_user_toss_manager(user)
                             plan = await rebalance_service.compute_plan(db, user)
-                            await rebalance_service.execute_plan(db, user, manager, plan, mode=user.rebalance_mode, trigger="SCHEDULED")
+                            await rebalance_service.execute_plan(db, user, plan, mode=user.rebalance_mode, trigger="SCHEDULED")
                             user.rebalance_last_run_date = today_str
                             db.commit()
                     except Exception as e:
@@ -115,7 +145,6 @@ async def _autobuy_loop():
 
                 plans = db.query(models.AutoBuyPlan).filter(models.AutoBuyPlan.enabled == True).all()  # noqa: E712
                 user_cache: dict[int, models.User] = {}
-                manager_cache: dict[int, object] = {}
 
                 for plan in plans:
                     try:
@@ -133,12 +162,7 @@ async def _autobuy_loop():
                                 continue
                             user_cache[plan.user_id] = user
 
-                        manager = manager_cache.get(plan.user_id)
-                        if manager is None:
-                            manager = auth_service.get_user_toss_manager(user)
-                            manager_cache[plan.user_id] = manager
-
-                        await autobuy_service.execute_plan(db, user, manager, plan, trigger="SCHEDULED")
+                        await autobuy_service.execute_plan(db, user, plan, trigger="SCHEDULED")
                     except Exception as e:
                         logger.error(f"[AutoBuy] plan={plan.id} (user={plan.user_id}) 예약 실행 중 예외 발생: {e}")
             finally:
@@ -194,9 +218,11 @@ async def _daily_summary_loop():
 
 
 def start():
-    global _task, _rebalance_task, _autobuy_task, _snapshot_task, _daily_summary_task
+    global _task, _meritz_sync_task, _rebalance_task, _autobuy_task, _snapshot_task, _daily_summary_task
     if _task is None:
         _task = asyncio.create_task(_sync_loop())
+    if _meritz_sync_task is None:
+        _meritz_sync_task = asyncio.create_task(_meritz_sync_loop())
     if _rebalance_task is None:
         _rebalance_task = asyncio.create_task(_rebalance_loop())
     if _autobuy_task is None:
@@ -208,10 +234,13 @@ def start():
 
 
 def stop():
-    global _task, _rebalance_task, _autobuy_task, _snapshot_task, _daily_summary_task
+    global _task, _meritz_sync_task, _rebalance_task, _autobuy_task, _snapshot_task, _daily_summary_task
     if _task is not None:
         _task.cancel()
         _task = None
+    if _meritz_sync_task is not None:
+        _meritz_sync_task.cancel()
+        _meritz_sync_task = None
     if _rebalance_task is not None:
         _rebalance_task.cancel()
         _rebalance_task = None

@@ -6,12 +6,14 @@ import logging
 import math
 import datetime
 from typing import Any, Dict, List, Optional
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 import models
 import security
-from services import slack_service
+from services import auth_service, slack_service
 from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_us_market_calendar
+import meritz_client
 
 logger = logging.getLogger(__name__)
 
@@ -128,40 +130,78 @@ async def _finalize(
     return run
 
 
+def _record_order_result_meritz(items: List[Dict[str, Any]], base: Dict[str, Any], result: Dict[str, Any]) -> None:
+    item = dict(base)
+    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+        item["error"] = result.get("rsp_msg") or result.get("message") or "주문 실패"
+    else:
+        item["orderId"] = (result.get("data") or {}).get("oder_no")
+    items.append(item)
+
+
 async def execute_plan(
     db: Session,
     user: models.User,
-    manager: Optional[TossTokenManager],
     plan: models.AutoBuyPlan,
     trigger: str,
 ) -> models.AutoBuyRun:
     items: List[Dict[str, Any]] = []
+    broker = plan.broker or "TOSS"
 
-    if plan.buy_mode == "AMOUNT":
-        session_status = await get_regular_session_status(manager)
-        if session_status != "OPEN":
-            status = "SKIPPED_HOLIDAY" if session_status == "HOLIDAY" else "SKIPPED_OFF_HOURS"
-            return await _finalize(db, user, plan, trigger, status, items)
-
-    account_seq = await get_primary_account_seq(manager=manager)
-    if not account_seq:
-        items.append({"error": "연동된 토스 계좌를 찾을 수 없습니다."})
+    # AMOUNT 모드는 해외주식 소수점 매수 전용이라, 거래소 코드가 필요한 메리츠는 지원하지 않는다.
+    is_overseas_symbol = not plan.symbol.isdigit()
+    if broker == "MERITZ" and (plan.buy_mode == "AMOUNT" or is_overseas_symbol):
+        items.append({"error": "메리츠 해외주식(또는 금액 기반 소수점 매수)은 거래소 지정이 필요해 자동매수를 지원하지 않습니다."})
         return await _finalize(db, user, plan, trigger, "ERROR", items)
 
-    if plan.buy_mode == "AMOUNT":
-        amounts = split_amount(plan.amount_usd) if plan.split_fee_free else [round(plan.amount_usd, 2)]
-        for i, amount in enumerate(amounts):
-            payload = {"symbol": plan.symbol, "side": "BUY", "orderType": "MARKET", "orderAmount": str(amount)}
+    try:
+        manager = auth_service.get_user_meritz_manager(user) if broker == "MERITZ" else auth_service.get_user_toss_manager(user)
+    except HTTPException as e:
+        items.append({"error": str(e.detail)})
+        return await _finalize(db, user, plan, trigger, "ERROR", items)
+
+    if broker == "TOSS":
+        if plan.buy_mode == "AMOUNT":
+            session_status = await get_regular_session_status(manager)
+            if session_status != "OPEN":
+                status = "SKIPPED_HOLIDAY" if session_status == "HOLIDAY" else "SKIPPED_OFF_HOURS"
+                return await _finalize(db, user, plan, trigger, status, items)
+
+        account_seq = await get_primary_account_seq(manager=manager)
+        if not account_seq:
+            items.append({"error": "연동된 토스 계좌를 찾을 수 없습니다."})
+            return await _finalize(db, user, plan, trigger, "ERROR", items)
+
+        if plan.buy_mode == "AMOUNT":
+            amounts = split_amount(plan.amount_usd) if plan.split_fee_free else [round(plan.amount_usd, 2)]
+            for i, amount in enumerate(amounts):
+                payload = {"symbol": plan.symbol, "side": "BUY", "orderType": "MARKET", "orderAmount": str(amount)}
+                result = await create_order(account_seq, payload, manager=manager)
+                _record_order_result(items, {"amount": amount}, result)
+                if i < len(amounts) - 1:
+                    await asyncio.sleep(ORDER_CALL_DELAY_SECONDS)
+        else:  # QUANTITY
+            qty = plan.quantity
+            qty_str = str(int(qty)) if qty == int(qty) else str(qty)
+            payload = {"symbol": plan.symbol, "side": "BUY", "orderType": "MARKET", "quantity": qty_str}
             result = await create_order(account_seq, payload, manager=manager)
-            _record_order_result(items, {"amount": amount}, result)
-            if i < len(amounts) - 1:
-                await asyncio.sleep(ORDER_CALL_DELAY_SECONDS)
-    else:  # QUANTITY
+            _record_order_result(items, {"quantity": qty}, result)
+
+    else:  # MERITZ, QUANTITY 모드 + 국내 종목만 (위에서 이미 보장됨)
         qty = plan.quantity
-        qty_str = str(int(qty)) if qty == int(qty) else str(qty)
-        payload = {"symbol": plan.symbol, "side": "BUY", "orderType": "MARKET", "quantity": qty_str}
-        result = await create_order(account_seq, payload, manager=manager)
-        _record_order_result(items, {"quantity": qty}, result)
+        qty_str = str(int(qty))
+        payload = {
+            "iscd": f"A{plan.symbol}",
+            "oder_unpr": "0",
+            "odqt": qty_str,
+            "oder_cls_code": "05",       # 시장가
+            "oder_cond_cls_code": "0",   # 일반
+            "orgl_oder_no": 0,
+            "whol_rctf_cncl_yn": "N",
+            "exch_kind_code": "01",      # KRX
+        }
+        result = await meritz_client.create_order("BUY", payload, manager=manager)
+        _record_order_result_meritz(items, {"quantity": qty}, result)
 
     success_count = sum(1 for i in items if i.get("orderId"))
     if success_count == len(items):

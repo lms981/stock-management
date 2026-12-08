@@ -1,0 +1,405 @@
+import os
+import asyncio
+import logging
+from datetime import datetime, timedelta
+from typing import Dict, Any, Optional
+from http_utils import send_request  # 공통 요청 함수
+
+logger = logging.getLogger(__name__)
+
+TOKEN_EXPIRY_MARGIN_SECONDS = 60
+
+# 메리츠 API는 거의 모든 호출에 발신 단말의 MAC 주소를 요구한다. 사용자별 값이 아니라
+# "이 백엔드 서버"의 물리 네트워크 인터페이스 MAC 주소이므로 사용자 자격증명과 달리 전역 설정으로 둔다.
+MERITZ_MAC_ADDRESS = os.getenv("MERITZ_MAC_ADDRESS")
+
+MERITZ_CONCURRENCY_LIMIT = 3
+_meritz_semaphore = asyncio.Semaphore(MERITZ_CONCURRENCY_LIMIT)
+
+
+# 1. 토큰 발급 및 관리를 전담하는 클래스 (토스의 TossTokenManager와 동일한 패턴)
+class MeritzTokenManager:
+    def __init__(self, client_id: Optional[str] = None, client_secret: Optional[str] = None):
+        self.base_url = os.getenv("MERITZ_BASE_URL", "https://openapi.imeritz.com")
+        self.client_id = client_id or os.getenv("MERITZ_CLIENT_ID")
+        self.client_secret = client_secret or os.getenv("MERITZ_API_KEY")
+        self.access_token: Optional[str] = None
+        self.expires_at: Optional[datetime] = None
+        self._refresh_lock = asyncio.Lock()
+
+    async def get_access_token(self) -> Optional[str]:
+        if not self.client_id or not self.client_secret:
+            logger.error(
+                f"[MeritzAPI] 인증 키 누락! client_id={self.client_id}, "
+                f"client_secret={'있음' if self.client_secret else '없음'}"
+            )
+            return None
+
+        res = await send_request(
+            method="POST",
+            url=f"{self.base_url}/oauth2/token",
+            headers={"content-type": "application/x-www-form-urlencoded"},
+            data={
+                "grant_type": "client_credentials",
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "scope": "login",
+            },
+        )
+
+        if res.get("status") == "ERROR":
+            logger.error(f"[MeritzAPI] 토큰 발급 실패: {res}")
+            return None
+
+        token = res.get("access_token")
+        if not token:
+            logger.error(f"[MeritzAPI] 응답에 access_token이 없습니다. 전체 응답: {res}")
+            return None
+
+        self.access_token = token
+        expires_in = int(res.get("expires_in") or 3600)
+        self.expires_at = datetime.utcnow() + timedelta(seconds=expires_in - TOKEN_EXPIRY_MARGIN_SECONDS)
+        logger.info("[MeritzAPI] access_token 발급 성공!")
+        return self.access_token
+
+    def _is_expired(self) -> bool:
+        return self.expires_at is None or datetime.utcnow() >= self.expires_at
+
+    async def ensure_token(self, invalid_token: Optional[str] = None) -> Optional[str]:
+        if invalid_token is None and self.access_token and not self._is_expired():
+            return self.access_token
+
+        async with self._refresh_lock:
+            if invalid_token is not None:
+                if self.access_token and self.access_token != invalid_token:
+                    return self.access_token
+            elif self.access_token and not self._is_expired():
+                return self.access_token
+            await self.get_access_token()
+        return self.access_token
+
+
+# 전역(.env 기반) 토큰 매니저 싱글톤 - 사용자별 키가 없을 때 fallback으로 사용
+token_manager = MeritzTokenManager()
+BASE_URL = os.getenv("MERITZ_BASE_URL", "https://openapi.imeritz.com")
+
+
+def _manager(manager: Optional[MeritzTokenManager]) -> MeritzTokenManager:
+    return manager or token_manager
+
+
+def _is_error(result: Dict[str, Any]) -> bool:
+    """메리츠 API는 HTTP 200이어도 rsp_cd로 성공/실패를 구분한다 ("0001"이 성공)."""
+    if result.get("status") == "ERROR":
+        return True
+    rsp_cd = result.get("rsp_cd")
+    return rsp_cd is not None and rsp_cd != "0001"
+
+
+def _is_auth_error(result: Dict[str, Any]) -> bool:
+    # 토큰 만료/무효 시 HTTP 401로 내려오는 것으로 보임 (토스처럼 바디의 "invalid-token" 메시지가 아님)
+    return result.get("status") == "ERROR" and str(result.get("code")) == "401"
+
+
+async def _authorized_request(
+    manager: Optional[MeritzTokenManager],
+    method: str,
+    url: str,
+    has_body: bool = False,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """인증이 필요한 메리츠 API 요청 공통 처리. mac_address 헤더를 모든 요청에 주입하고,
+    401(토큰 무효/만료) 응답을 받으면 토큰을 재발급해 한 번 재시도한다."""
+    mgr = _manager(manager)
+    token = await mgr.ensure_token()
+    if not token:
+        return {"status": "ERROR", "message": "Failed to authenticate with Meritz API."}
+    if not MERITZ_MAC_ADDRESS:
+        return {"status": "ERROR", "message": "MERITZ_MAC_ADDRESS가 설정되지 않았습니다. .env를 확인하세요."}
+
+    def _headers(tok: str) -> Dict[str, str]:
+        h = {"authorization": f"Bearer {tok}", "mac_address": MERITZ_MAC_ADDRESS}
+        if has_body:
+            h["content-type"] = "application/json; charset=utf-8"
+        return h
+
+    async with _meritz_semaphore:
+        result = await send_request(method=method, url=url, headers=_headers(token), **kwargs)
+
+    if _is_auth_error(result):
+        token = await mgr.ensure_token(invalid_token=token)
+        if not token:
+            return result
+        async with _meritz_semaphore:
+            result = await send_request(method=method, url=url, headers=_headers(token), **kwargs)
+
+    return result
+
+
+# 2. 독립된 개별 함수들 - manager를 생략하면 전역(.env) 자격증명을 사용
+
+# ---- 계좌/잔고 (국내) ----
+
+async def get_holdings(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """내 계좌 종목별 평가(보유종목) 조회. 계좌가 토큰(앱키)에 귀속되어 있어 별도 계좌 지정이 불필요하다."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/accounts/v1/me/holdings", params={"nthn_rmnd_incu_yn": "N"}
+    )
+
+
+async def get_deposit(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """내 계좌 예수금 상세 조회 (원화 현금/매수가능금액)."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/accounts/v1/me/deposit")
+
+
+async def get_valuation(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """내 계좌 자산평가 조회."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/accounts/v1/me/valuation")
+
+
+# ---- 시세 (국내) ----
+
+async def get_prices(symbol: str, mrkt_div_code: str = "TJ", manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """현재가 조회. mrkt_div_code: J(KRX)/NJ(NXT)/TJ(통합, 기본값)."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/prices",
+        params={"mrkt_div_code": mrkt_div_code, "iscd": symbol},
+    )
+
+
+async def get_candles(
+    symbol: str,
+    mrkt_div_code: str = "TJ",
+    count: int = 100,
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """일봉 시세추이 조회. count는 응답 전체를 받은 뒤 앱에서 최근 N개로 잘라 쓴다 (API 자체엔 count 파라미터가 없음)."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/candles/days",
+        params={"mrkt_div_code": mrkt_div_code, "iscd": symbol, "mod_stpr_cls_code": "0"},
+    )
+
+
+async def get_orderbook(symbol: str, mrkt_div_code: str = "TJ", manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """매수/매도 호가 조회."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/orderbook",
+        params={"mrkt_div_code": mrkt_div_code, "iscd": symbol},
+    )
+
+
+async def get_price_change_ranking(
+    div_cls_code: str = "7",
+    mrkt_div_code: str = "TJ",
+    rank_sort_cls_code: str = "0",
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """등락률 상위 조회. div_cls_code: 7=상승률(기본), 8=하락률, 0=상한가, 4=하한가 등."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/rankings/price-change",
+        params={"mrkt_div_code": mrkt_div_code, "div_cls_code": div_cls_code, "rank_sort_cls_code": rank_sort_cls_code},
+    )
+
+
+# ---- 주문 (국내) ----
+
+async def get_buying_power(
+    symbol: str, oder_unpr: str, oder_cls_code: str = "01", manager: Optional[MeritzTokenManager] = None
+) -> Dict[str, Any]:
+    """주문가능금액/수량 조회. 시장가 계열(05/12/13/61/71/84)은 oder_unpr에 반드시 "0"을 넣어야 한다."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/trading/v1/orders/estimate",
+        params={"iscd": symbol, "oder_unpr": oder_unpr, "oder_cls_code": oder_cls_code},
+    )
+
+
+async def create_order(side: str, order_payload: Dict[str, Any], manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """국내주식 매수/매도 주문.
+
+    ⚠️ 실제 자산에 영향을 주는 민감한 API입니다.
+    side: "BUY" 또는 "SELL".
+    order_payload 예시 (지정가 매수):
+        {"iscd": "A005930", "oder_unpr": "70000", "odqt": "10", "oder_cls_code": "01",
+         "oder_cond_cls_code": "0", "orgl_oder_no": 0, "whol_rctf_cncl_yn": "N", "exch_kind_code": "01"}
+    """
+    path = "buy" if side == "BUY" else "sell"
+    return await _authorized_request(
+        manager, "POST", f"{BASE_URL}/trading/v1/orders/{path}", has_body=True, json_body=order_payload
+    )
+
+
+async def cancel_order(order_payload: Dict[str, Any], manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """국내주식 주문 취소.
+
+    order_payload 예시:
+        {"iscd": "A005930", "orgl_oder_no": 140, "whol_rctf_cncl_yn": "Y", "exch_kind_code": "01"}
+    """
+    return await _authorized_request(
+        manager, "POST", f"{BASE_URL}/trading/v1/orders/cancel", has_body=True, json_body=order_payload
+    )
+
+
+async def list_orders(
+    oder_date: str,
+    deal_cls_code: str = "0",
+    cntg_cls_code: str = "0",
+    symbol: Optional[str] = None,
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """주문내역 조회. 하루 단위로만 조회되므로(oder_date, YYYYMMDD), 기간 조회는 호출부에서 날짜별로 반복 호출해야 한다."""
+    params: Dict[str, Any] = {"oder_date": oder_date, "deal_cls_code": deal_cls_code, "cntg_cls_code": cntg_cls_code}
+    if symbol:
+        params["iscd"] = symbol
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/trading/v1/orders/history", params=params)
+
+
+# ---- 계좌/잔고 (해외) ----
+
+async def get_overseas_holdings(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """해외주식 잔고 조회."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/accounts/v1/me/overseas/holdings")
+
+
+async def get_overseas_currencies(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """해외주식 외화잔고 조회."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/accounts/v1/me/overseas/currencies")
+
+
+# ---- 시세 (해외) ----
+
+# 거래소 코드: 해외 거래소 조회(/reference/v1/overseas/exchanges) 기준 주요 거래소만 하드코딩
+OVERSEAS_EXCHANGE_CODES = {
+    "NYSE": "0321",
+    "NASDAQ": "0537",
+    "AMEX": "0066",
+    "HK": "0104",
+    "SH": "0215",
+    "TOKYO": "0106",
+}
+OVERSEAS_MARKET_CLS_CODES = {
+    "NASDAQ": "OQ",
+    "NYSE": "NY",
+    "AMEX": "AX",
+    "HK": "HK",
+    "SH": "SH",
+    "SZ": "SZ",
+    "JP": "JP",
+}
+
+
+async def get_overseas_prices(
+    symbol: str, mrkt_cls_code: str = "OQ", dely_rltm_cls_code: str = "1", manager: Optional[MeritzTokenManager] = None
+) -> Dict[str, Any]:
+    """해외주식 현재가 조회. mrkt_cls_code는 OVERSEAS_MARKET_CLS_CODES 참고.
+    dely_rltm_cls_code: 홍콩/상하이/심천은 "1"(지연)만 허용, 그 외엔 "0"(실시간)도 가능."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/overseas/prices",
+        params={"mrkt_div_code": "OV", "mrkt_cls_code": mrkt_cls_code, "iscd": symbol, "dely_rltm_cls_code": dely_rltm_cls_code},
+    )
+
+
+async def get_overseas_candles(
+    symbol: str, mrkt_cls_code: str = "OQ", dely_rltm_cls_code: str = "1", manager: Optional[MeritzTokenManager] = None
+) -> Dict[str, Any]:
+    """해외주식 일봉 시세추이 조회."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/overseas/candles/days",
+        params={
+            "mrkt_div_code": "OV", "mrkt_cls_code": mrkt_cls_code, "iscd": symbol,
+            "dely_rltm_cls_code": dely_rltm_cls_code, "mod_stpr_cls_code": "0",
+        },
+    )
+
+
+async def get_overseas_orderbook(
+    symbol: str, mrkt_cls_code: str = "OQ", dely_rltm_cls_code: str = "1", manager: Optional[MeritzTokenManager] = None
+) -> Dict[str, Any]:
+    """해외주식 호가 조회."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/overseas/orderbook",
+        params={"mrkt_div_code": "OV", "mrkt_cls_code": mrkt_cls_code, "iscd": symbol, "dely_rltm_cls_code": dely_rltm_cls_code},
+    )
+
+
+async def get_overseas_volume_ranking(
+    ntnl_code: str = "US", dely_rltm_cls_code: str = "1", date1: str = "0", manager: Optional[MeritzTokenManager] = None
+) -> Dict[str, Any]:
+    """해외주식 거래량 상위 조회. 미국 외 국가는 dely_rltm_cls_code="1"(지연)만 허용."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/overseas/rankings/volume",
+        params={"dely_rltm_cls_code": dely_rltm_cls_code, "ntnl_code": ntnl_code, "date1": date1},
+    )
+
+
+# ---- 주문 (해외) ----
+
+async def get_overseas_buying_power(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """해외주식 주문가능금액 조회."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/trading/v1/overseas/orders/estimate")
+
+
+async def create_overseas_order(side: str, order_payload: Dict[str, Any], manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """해외주식 매수/매도 주문.
+
+    ⚠️ 실제 자산에 영향을 주는 민감한 API입니다.
+    order_payload 예시 (나스닥 지정가 매수):
+        {"ovrs_stck_symb_iscd": "AAPL", "ovrs_exch_vndr_idno": "0537", "oder_cls_code": "01",
+         "oder_cond_cls_code": "0", "odqt": "1", "ovrs_stck_oder_prc": "150.00"}
+    """
+    path = "buy" if side == "BUY" else "sell"
+    return await _authorized_request(
+        manager, "POST", f"{BASE_URL}/trading/v1/overseas/orders/{path}", has_body=True, json_body=order_payload
+    )
+
+
+async def cancel_overseas_order(order_payload: Dict[str, Any], manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """해외주식 주문 취소.
+
+    order_payload 예시:
+        {"oder_date": "20260818", "orgl_oder_no": 140, "oder_cls_code": "01", "odqt": "1"}
+    """
+    return await _authorized_request(
+        manager, "POST", f"{BASE_URL}/trading/v1/overseas/orders/cancel", has_body=True, json_body=order_payload
+    )
+
+
+async def list_overseas_orders(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """해외주식 당일 주문체결내역 조회."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/trading/v1/overseas/orders/today")
+
+
+# ---- 환전 ----
+
+async def get_forex_applied_rate(crcd: str, manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """환전 적용환율 조회. apply_forex_exchange 호출 전에 반드시 이 값을 먼저 받아와야 한다."""
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/forex/v1/rates/applied", params={"crcd": crcd})
+
+
+async def apply_forex_exchange(exchange_payload: Dict[str, Any], manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """실시간 환전신청.
+
+    ⚠️ 실제 자산에 영향을 주는 민감한 API입니다. exrt_stnd_time/iqry_exrt는 반드시
+    get_forex_applied_rate 응답의 exrt_stnd_time / tltr_aply_byrt(매수)·tltr_aply_slrt(매도) 값을 그대로 넣어야 한다.
+    exchange_payload 예시 (원화 → 달러):
+        {"mnec_clcd": "1", "wncr_amt": "1000000", "frcr_amt": "0", "crcd": "USD",
+         "exrt_stnd_time": "...", "iqry_exrt": "..."}
+    """
+    return await _authorized_request(
+        manager, "POST", f"{BASE_URL}/forex/v1/exchanges", has_body=True, json_body=exchange_payload
+    )
+
+
+async def get_forex_history(iqry_sta_date: str, iqry_fin_date: str, manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """환전 내역 조회."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/forex/v1/exchanges/history",
+        params={"iqry_sta_date": iqry_sta_date, "iqry_fin_date": iqry_fin_date},
+    )
+
+
+async def get_forex_rates(stnd_date: str, crcd: Optional[str] = None, manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """고시환율 조회."""
+    params: Dict[str, Any] = {"stnd_date": stnd_date}
+    if crcd:
+        params["crcd"] = crcd
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/forex/v1/rates", params=params)

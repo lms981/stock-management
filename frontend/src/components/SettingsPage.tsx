@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Bell, BellOff, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react';
 import {
+  clearMeritzCredentials,
   clearTossCredentials,
   getDailySummarySettings,
   getMe,
   getRebalanceSettings,
   updateDailySummarySettings,
+  updateMeritzCredentials,
   updateRebalanceSettings,
   updateTossCredentials,
   type DailySummarySettings,
@@ -35,6 +37,13 @@ const SettingsPage: React.FC = () => {
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  const [meritzClientId, setMeritzClientId] = useState('');
+  const [meritzApiKey, setMeritzApiKey] = useState('');
+  const [meritzSaving, setMeritzSaving] = useState(false);
+  const [meritzClearing, setMeritzClearing] = useState(false);
+  const [meritzError, setMeritzError] = useState<string | null>(null);
+  const [meritzMessage, setMeritzMessage] = useState<string | null>(null);
 
   const [rebalanceSettings, setRebalanceSettings] = useState<RebalanceSettings | null>(null);
   const [slackWebhookInput, setSlackWebhookInput] = useState('');
@@ -174,6 +183,46 @@ const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleSaveMeritz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMeritzError(null);
+    setMeritzMessage(null);
+    if (!meritzClientId.trim() || !meritzApiKey.trim()) {
+      setMeritzError('클라이언트 ID와 API 키를 모두 입력해주세요.');
+      return;
+    }
+    setMeritzSaving(true);
+    try {
+      const updated = await updateMeritzCredentials({
+        meritz_client_id: meritzClientId.trim(),
+        meritz_api_key: meritzApiKey.trim(),
+      });
+      setProfile(updated);
+      setMeritzClientId('');
+      setMeritzApiKey('');
+      setMeritzMessage('저장했습니다. 암호화되어 저장되며, 앞으로 이 계정의 메리츠 API 호출에 사용됩니다.');
+    } catch (err) {
+      setMeritzError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setMeritzSaving(false);
+    }
+  };
+
+  const handleClearMeritz = async () => {
+    setMeritzError(null);
+    setMeritzMessage(null);
+    setMeritzClearing(true);
+    try {
+      const updated = await clearMeritzCredentials();
+      setProfile(updated);
+      setMeritzMessage('개인 메리츠 API 키 연동을 해제했습니다.');
+    } catch (err) {
+      setMeritzError(extractErrorMessage(err, '연동 해제에 실패했습니다.'));
+    } finally {
+      setMeritzClearing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
@@ -242,6 +291,57 @@ const SettingsPage: React.FC = () => {
         </form>
         {error && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{error}</p>}
         {message && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{message}</p>}
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">메리츠 API 연동</h3>
+          {profile && (
+            profile.hasMeritzCredentials ? (
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400">
+                <ShieldCheck size={12} /> 연동됨
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                <ShieldOff size={12} /> 연동 안 됨
+              </span>
+            )
+          )}
+        </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          내 메리츠증권 Open API 키를 등록하면 암호화되어 저장되고, 토스와 별도로 메리츠 계좌의 보유종목/시세/주문에 사용됩니다.
+        </p>
+        <form onSubmit={handleSaveMeritz} className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div>
+            <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">클라이언트 ID</label>
+            <input value={meritzClientId} onChange={e => setMeritzClientId(e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">API 키</label>
+            <input value={meritzApiKey} onChange={e => setMeritzApiKey(e.target.value)} type="password" className={inputClass} />
+          </div>
+          <div className="sm:col-span-2 flex gap-2">
+            <button
+              type="submit"
+              disabled={meritzSaving}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50"
+            >
+              {meritzSaving ? '저장 중...' : '저장'}
+            </button>
+            {profile?.hasMeritzCredentials && (
+              <button
+                type="button"
+                onClick={handleClearMeritz}
+                disabled={meritzClearing}
+                className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50"
+              >
+                {meritzClearing ? '해제 중...' : '연동 해제'}
+              </button>
+            )}
+          </div>
+        </form>
+        {meritzError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{meritzError}</p>}
+        {meritzMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{meritzMessage}</p>}
       </div>
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">

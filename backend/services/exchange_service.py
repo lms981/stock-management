@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from typing import List, Optional
 import models, schemas
 import toss_client
+import meritz_client
 
 
 # 이 함수를 호출하는 시점엔 auth_service.get_current_user가 이미 실제 유저를 찾았거나 생성해뒀어야 하므로,
@@ -15,11 +16,11 @@ def _get_user(db: Session, user_id: int) -> models.User:
     return user
 
 
-# krw_balance/usd_balance는 토스 동기화분(toss_*)과 직접입력분(manual_*)의 합으로 유지되는
-# 파생값이라, 둘 중 하나를 바꾼 뒤엔 항상 이 함수로 재계산해야 한다.
+# krw_balance/usd_balance는 토스/메리츠 동기화분(toss_*/meritz_*)과 직접입력분(manual_*)의 합으로
+# 유지되는 파생값이라, 셋 중 하나를 바꾼 뒤엔 항상 이 함수로 재계산해야 한다.
 def _recompute_totals(user: models.User) -> None:
-    user.krw_balance = (user.toss_krw_balance or 0) + (user.manual_krw_balance or 0)
-    user.usd_balance = (user.toss_usd_balance or 0) + (user.manual_usd_balance or 0)
+    user.krw_balance = (user.toss_krw_balance or 0) + (user.meritz_krw_balance or 0) + (user.manual_krw_balance or 0)
+    user.usd_balance = (user.toss_usd_balance or 0) + (user.meritz_usd_balance or 0) + (user.manual_usd_balance or 0)
 
 
 def process_exchange(db: Session, exchange_data: schemas.ExchangeRequest, user_id: int) -> schemas.ExchangeExecuteResponse:
@@ -114,6 +115,30 @@ async def sync_cash_from_toss(db: Session, user_id: int, manager: Optional[toss_
     user = _get_user(db, user_id)
     user.toss_krw_balance = float(krw_result["result"]["cashBuyingPower"])
     user.toss_usd_balance = float(usd_result["result"]["cashBuyingPower"])
+    _recompute_totals(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+# 메리츠 실제 예수금(원화)+외화잔고(달러)를 가져와 메리츠 잔액에 반영. 수동자산은 건드리지 않음.
+async def sync_cash_from_meritz(db: Session, user_id: int, manager: Optional[meritz_client.MeritzTokenManager] = None) -> Optional[models.User]:
+    deposit_result = await meritz_client.get_deposit(manager=manager)
+    currencies_result = await meritz_client.get_overseas_currencies(manager=manager)
+
+    if deposit_result.get("status") == "ERROR" or currencies_result.get("status") == "ERROR":
+        return None
+
+    usd_amount = 0.0
+    for row in currencies_result.get("data", []) or []:
+        if row.get("crcd") == "USD":
+            usd_amount = float(row.get("frcr_amt") or 0)
+            break
+
+    deposit_data = deposit_result.get("data") or {}
+    user = _get_user(db, user_id)
+    user.meritz_krw_balance = float(deposit_data.get("oder_able_cash_amt") or 0)
+    user.meritz_usd_balance = usd_amount
     _recompute_totals(user)
     db.commit()
     db.refresh(user)

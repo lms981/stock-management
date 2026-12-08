@@ -31,12 +31,18 @@ export interface UserProfile {
   username: string;
   email: string;
   hasTossCredentials: boolean;
+  hasMeritzCredentials: boolean;
   isAdmin: boolean;
 }
 
 export interface TossCredentialsInput {
   toss_client_id: string;
   toss_api_key: string;
+}
+
+export interface MeritzCredentialsInput {
+  meritz_client_id: string;
+  meritz_api_key: string;
 }
 
 export const getMe = () => axios.get<UserProfile>(`${API_BASE}/auth/me`).then(res => res.data);
@@ -48,6 +54,7 @@ export interface AdminUser {
   email: string;
   createdAt: string | null;
   hasTossCredentials: boolean;
+  hasMeritzCredentials: boolean;
   lastTossSyncAt: string | null;
   rebalanceMode: 'OFF' | 'NOTIFY_ONLY' | 'AUTO';
   autoBuyEnabledCount: number;
@@ -61,6 +68,12 @@ export const updateTossCredentials = (payload: TossCredentialsInput) =>
 
 export const clearTossCredentials = () =>
   axios.delete<UserProfile>(`${API_BASE}/auth/toss-credentials`).then(res => res.data);
+
+export const updateMeritzCredentials = (payload: MeritzCredentialsInput) =>
+  axios.put<UserProfile>(`${API_BASE}/auth/meritz-credentials`, payload).then(res => res.data);
+
+export const clearMeritzCredentials = () =>
+  axios.delete<UserProfile>(`${API_BASE}/auth/meritz-credentials`).then(res => res.data);
 
 export interface AssetSummary {
   id: number;
@@ -76,7 +89,7 @@ export interface AssetSummary {
   totalProfitLoss: number;
   profitRate: number;
   currency: string;
-  source: 'MANUAL' | 'TOSS' | 'MIXED' | 'CASH';
+  source: 'MANUAL' | 'TOSS' | 'MERITZ' | 'MIXED' | 'CASH';
   purchaseAmountKrw: number;
   evaluationAmountKrw: number;
   profitLossKrw: number;
@@ -146,6 +159,9 @@ export const reduceManualAsset = (symbol: string, quantity: number) =>
 export const syncTossPortfolio = () =>
   axios.get(`${API_BASE}/portfolio/sync`).then(res => res.data);
 
+export const syncMeritzPortfolio = () =>
+  axios.get(`${API_BASE}/portfolio/sync-meritz`).then(res => res.data);
+
 export const updateClassification = (symbol: string, payload: ClassificationUpdateInput) =>
   axios
     .put<ClassificationResult>(`${API_BASE}/portfolio/classification/${encodeURIComponent(symbol)}`, payload)
@@ -197,6 +213,8 @@ export interface UserBalance {
   usd_balance: number;
   toss_krw_balance: number;
   toss_usd_balance: number;
+  meritz_krw_balance: number;
+  meritz_usd_balance: number;
   manual_krw_balance: number;
   manual_usd_balance: number;
   total_krw_deposit: number;
@@ -230,6 +248,9 @@ export const updateCashBalance = (payload: CashBalanceUpdateInput) =>
 
 export const syncCashFromToss = () =>
   axios.post<UserBalance>(`${API_BASE}/exchange/sync-cash`).then(res => res.data);
+
+export const syncCashFromMeritz = () =>
+  axios.post<UserBalance>(`${API_BASE}/exchange/sync-cash-meritz`).then(res => res.data);
 
 export const getExchangeHistory = () =>
   axios.get<ExchangeHistoryEntry[]>(`${API_BASE}/exchange/history`).then(res => res.data);
@@ -337,6 +358,28 @@ export interface QuoteResponse {
 
 export const getQuote = (symbol: string) =>
   axios.get<QuoteResponse>(`${API_BASE}/toss/quote/${encodeURIComponent(symbol)}`).then(res => res.data);
+
+// 메리츠 시세 조회 - overseas=true면 해외주식(mrkt_cls_code로 거래소 지정, 기본 나스닥)
+export const getMeritzQuote = (symbol: string, overseas = false, mrktClsCode = 'OQ') =>
+  axios
+    .get<QuoteResponse>(`${API_BASE}/meritz/quote/${encodeURIComponent(symbol)}`, {
+      params: { overseas, mrkt_cls_code: mrktClsCode },
+    })
+    .then(res => res.data);
+
+export const getMeritzCandles = (symbol: string, overseas = false, mrktClsCode = 'OQ') =>
+  axios
+    .get<Record<string, unknown>[]>(`${API_BASE}/meritz/candles/${encodeURIComponent(symbol)}`, {
+      params: { overseas, mrkt_cls_code: mrktClsCode },
+    })
+    .then(res => res.data);
+
+export const getMeritzOrderbook = (symbol: string, overseas = false, mrktClsCode = 'OQ') =>
+  axios
+    .get<Record<string, unknown>>(`${API_BASE}/meritz/orderbook/${encodeURIComponent(symbol)}`, {
+      params: { overseas, mrkt_cls_code: mrktClsCode },
+    })
+    .then(res => res.data);
 
 // My Stocks 현금(KRW/USD)의 보유 자산 그룹 배정 - 현금은 실제 Asset row가 아니라 통화별로 그룹을 저장/조회
 export interface CashGroupSettings {
@@ -606,10 +649,13 @@ export const deleteDividendHistory = (id: number) =>
   axios.delete(`${API_BASE}/dividend/history/${id}`);
 
 // 자동 리밸런싱 - 종목별 목표 비중을 설정하고, 오차가 임계치를 넘으면 알림(또는 자동 매수/매도)한다
+export type RebalanceBroker = 'TOSS' | 'MERITZ';
+
 export interface RebalanceTarget {
   symbol: string;
   name: string | null;
   currency: string | null;
+  broker: RebalanceBroker;
   currentWeightPct: number;
   targetWeightPct: number;
   driftPct: number;
@@ -624,6 +670,7 @@ export interface RebalanceTarget {
 export interface RebalanceTargetInput {
   symbol: string;
   targetWeightPct: number;
+  broker: RebalanceBroker;
 }
 
 export const getRebalanceTargets = () =>
@@ -693,6 +740,7 @@ export interface AutoBuyPlan {
   buyMode: AutoBuyMode;
   amountUsd: number | null;
   quantity: number | null;
+  broker: RebalanceBroker;
   frequency: AutoBuyFrequency;
   weekday: number | null; // 0=월 ... 6=일
   dayOfMonth: number | null;
@@ -710,6 +758,7 @@ export interface AutoBuyPlanInput {
   buyMode: AutoBuyMode;
   amountUsd?: number;
   quantity?: number;
+  broker: RebalanceBroker;
   frequency: AutoBuyFrequency;
   weekday?: number;
   dayOfMonth?: number;

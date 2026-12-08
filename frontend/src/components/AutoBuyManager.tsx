@@ -15,6 +15,7 @@ import {
   type AutoBuyFrequency,
   type AutoBuyRunEntry,
   type AssetSummary,
+  type RebalanceBroker,
 } from '../api';
 import SymbolAutocompleteInput from './SymbolAutocompleteInput';
 import Pagination from './Pagination';
@@ -68,6 +69,7 @@ const emptyForm = {
   buyMode: 'AMOUNT' as AutoBuyMode,
   amountUsd: '',
   quantity: '',
+  broker: 'TOSS' as RebalanceBroker,
   frequency: 'WEEKLY' as AutoBuyFrequency,
   weekday: 0,
   dayOfMonth: '1',
@@ -139,6 +141,7 @@ const AutoBuyManager: React.FC = () => {
       buyMode: plan.buyMode,
       amountUsd: plan.amountUsd != null ? String(plan.amountUsd) : '',
       quantity: plan.quantity != null ? String(plan.quantity) : '',
+      broker: plan.broker,
       frequency: plan.frequency,
       weekday: plan.weekday ?? 0,
       dayOfMonth: plan.dayOfMonth != null ? String(plan.dayOfMonth) : '1',
@@ -171,6 +174,7 @@ const AutoBuyManager: React.FC = () => {
       buyMode: form.buyMode,
       amountUsd: form.buyMode === 'AMOUNT' ? Number(form.amountUsd) : undefined,
       quantity: form.buyMode === 'QUANTITY' ? Number(form.quantity) : undefined,
+      broker: form.broker,
       frequency: form.frequency,
       weekday: form.frequency === 'WEEKLY' ? form.weekday : undefined,
       dayOfMonth: form.frequency === 'MONTHLY' ? Number(form.dayOfMonth) : undefined,
@@ -204,6 +208,7 @@ const AutoBuyManager: React.FC = () => {
         buyMode: plan.buyMode,
         amountUsd: plan.amountUsd ?? undefined,
         quantity: plan.quantity ?? undefined,
+        broker: plan.broker,
         frequency: plan.frequency,
         weekday: plan.weekday ?? undefined,
         dayOfMonth: plan.dayOfMonth ?? undefined,
@@ -302,6 +307,31 @@ const AutoBuyManager: React.FC = () => {
               <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
                 소수점 매수는 정규장 시간에만 체결됩니다 (서머타임 22:30, 아니면 23:30 KST 시작 — 실행 시각이 정규장 밖이면 자동 스킵).
                 단, 장마감 1시간 전(04:00 이후)에는 즉시 체결되지 않고 예약 주문으로만 걸릴 수 있습니다.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">증권사</label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, broker: 'TOSS' })}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${form.broker === 'TOSS' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+              >
+                토스
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, broker: 'MERITZ' })}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${form.broker === 'MERITZ' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+              >
+                메리츠
+              </button>
+            </div>
+            {form.broker === 'MERITZ' && (
+              <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                메리츠는 거래소 지정이 필요한 해외주식/금액(소수점) 매수는 지원하지 않습니다. 국내 종목 + 수량 모드만 가능합니다.
               </p>
             )}
           </div>
@@ -427,6 +457,9 @@ const AutoBuyManager: React.FC = () => {
               <div>
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
                   {plan.symbol}
+                  <span className="text-[10px] font-medium text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-gray-700 rounded px-1 ml-2 align-middle">
+                    {plan.broker === 'MERITZ' ? '메리츠' : '토스'}
+                  </span>
                   <span className="text-gray-400 dark:text-gray-500 font-normal ml-2">
                     {plan.buyMode === 'AMOUNT' ? `$${plan.amountUsd}${plan.splitFeeFree ? ' (분할)' : ''}` : `${plan.quantity}주`}
                   </span>

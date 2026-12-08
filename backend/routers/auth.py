@@ -15,6 +15,7 @@ def _to_profile(user: models.User) -> schemas.UserProfileResponse:
         username=user.username,
         email=user.email,
         hasTossCredentials=bool(user.toss_client_id_encrypted and user.toss_api_key_encrypted),
+        hasMeritzCredentials=bool(user.meritz_client_id_encrypted and user.meritz_api_key_encrypted),
         isAdmin=getattr(user, "is_admin", False),
     )
 
@@ -47,6 +48,32 @@ def clear_toss_credentials(
 ):
     current_user.toss_client_id_encrypted = None
     current_user.toss_api_key_encrypted = None
+    db.commit()
+    db.refresh(current_user)
+    return _to_profile(current_user)
+
+
+# 개인 메리츠 API 키 등록 (암호화되어 users 테이블에 저장됨)
+@router.put("/meritz-credentials", response_model=schemas.UserProfileResponse)
+def update_meritz_credentials(
+    payload: schemas.MeritzCredentialsUpdate,
+    current_user: models.User = Depends(auth_service.get_current_user),
+    db: Session = Depends(get_db),
+):
+    current_user.meritz_client_id_encrypted = security.encrypt_value(payload.meritz_client_id)
+    current_user.meritz_api_key_encrypted = security.encrypt_value(payload.meritz_api_key)
+    db.commit()
+    db.refresh(current_user)
+    return _to_profile(current_user)
+
+
+@router.delete("/meritz-credentials", response_model=schemas.UserProfileResponse)
+def clear_meritz_credentials(
+    current_user: models.User = Depends(auth_service.get_current_user),
+    db: Session = Depends(get_db),
+):
+    current_user.meritz_client_id_encrypted = None
+    current_user.meritz_api_key_encrypted = None
     db.commit()
     db.refresh(current_user)
     return _to_profile(current_user)
