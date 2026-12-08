@@ -135,6 +135,8 @@ class UserBalanceResponse(BaseModel):
     usd_balance: float
     toss_krw_balance: float
     toss_usd_balance: float
+    meritz_krw_balance: float
+    meritz_usd_balance: float
     manual_krw_balance: float
     manual_usd_balance: float
     total_krw_deposit: float
