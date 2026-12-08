@@ -1,4 +1,5 @@
 import os
+import json
 import asyncio
 import logging
 from datetime import datetime, timedelta
@@ -115,6 +116,25 @@ def _is_auth_error(result: Dict[str, Any]) -> bool:
     return "EGW00121" in message or "EGW00123" in message
 
 
+def _normalize_error(result: Dict[str, Any]) -> Dict[str, Any]:
+    """http_utils는 HTTP 500 에러의 본문을 파싱 없이 raw text로 message에 그대로 담는데, 메리츠는
+    그 본문 자체가 {"rsp_cd": ..., "rsp_msg": "한글 메시지", ...} JSON이다. 라우터들이 rsp_msg를
+    우선해 보여주도록 되어 있으므로, 여기서 파싱해 rsp_cd/rsp_msg를 꺼내 둔다 (안 하면 코드가 섞인
+    JSON 원문 전체가 에러 메시지로 그대로 노출된다)."""
+    if result.get("status") != "ERROR" or result.get("rsp_msg"):
+        return result
+    message = result.get("message")
+    if not isinstance(message, str):
+        return result
+    try:
+        body = json.loads(message)
+    except ValueError:
+        return result
+    if isinstance(body, dict) and body.get("rsp_msg"):
+        result = {**result, **body}
+    return result
+
+
 async def _authorized_request(
     manager: Optional[MeritzTokenManager],
     method: str,
@@ -147,7 +167,7 @@ async def _authorized_request(
         async with _meritz_semaphore:
             result = await send_request(method=method, url=url, headers=_headers(token), **kwargs)
 
-    return result
+    return _normalize_error(result)
 
 
 # 2. 독립된 개별 함수들 - manager를 생략하면 전역(.env) 자격증명을 사용
@@ -191,6 +211,19 @@ async def get_candles(
     return await _authorized_request(
         manager, "GET", f"{BASE_URL}/market/v1/candles/days",
         params={"mrkt_div_code": mrkt_div_code, "iscd": symbol, "mod_stpr_cls_code": "0"},
+    )
+
+
+async def get_minute_candles(
+    symbol: str,
+    mrkt_div_code: str = "TJ",
+    hour_cls_code: str = "60",
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """분봉 시세추이 조회. hour_cls_code는 봉 간격(초) - 60=1분. 한 번에 최대 40건만 내려온다."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/candles/minutes",
+        params={"mrkt_div_code": mrkt_div_code, "iscd": symbol, "hour_cls_code": hour_cls_code},
     )
 
 
@@ -321,6 +354,23 @@ async def get_overseas_candles(
         params={
             "mrkt_div_code": "OV", "mrkt_cls_code": mrkt_cls_code, "iscd": symbol,
             "dely_rltm_cls_code": dely_rltm_cls_code, "mod_stpr_cls_code": "0",
+        },
+    )
+
+
+async def get_overseas_minute_candles(
+    symbol: str,
+    mrkt_cls_code: str = "OQ",
+    dely_rltm_cls_code: str = "1",
+    hour_cls_code: str = "60",
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """해외주식 분봉 시세추이 조회. hour_cls_code는 봉 간격(초) - 60=1분. 한 번에 최대 40건만 내려온다."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/market/v1/overseas/candles/minutes",
+        params={
+            "mrkt_div_code": "OV", "mrkt_cls_code": mrkt_cls_code, "iscd": symbol,
+            "dely_rltm_cls_code": dely_rltm_cls_code, "hour_cls_code": hour_cls_code,
         },
     )
 

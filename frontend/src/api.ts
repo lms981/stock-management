@@ -368,17 +368,19 @@ export const getMeritzQuote = (symbol: string, overseas = false, mrktClsCode = '
     })
     .then(res => res.data);
 
-export const getMeritzCandles = (symbol: string, overseas = false, mrktClsCode = 'OQ') =>
+export const getMeritzCandles = (symbol: string, overseas = false, mrktClsCode = 'OQ', interval: '1d' | '1m' = '1d', signal?: AbortSignal) =>
   axios
     .get<Record<string, unknown>[]>(`${API_BASE}/meritz/candles/${encodeURIComponent(symbol)}`, {
-      params: { overseas, mrkt_cls_code: mrktClsCode },
+      params: { overseas, mrkt_cls_code: mrktClsCode, interval },
+      signal,
     })
     .then(res => res.data);
 
-export const getMeritzOrderbook = (symbol: string, overseas = false, mrktClsCode = 'OQ') =>
+export const getMeritzOrderbook = (symbol: string, overseas = false, mrktClsCode = 'OQ', signal?: AbortSignal) =>
   axios
     .get<Record<string, unknown>>(`${API_BASE}/meritz/orderbook/${encodeURIComponent(symbol)}`, {
       params: { overseas, mrkt_cls_code: mrktClsCode },
+      signal,
     })
     .then(res => res.data);
 

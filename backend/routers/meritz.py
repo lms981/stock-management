@@ -19,19 +19,26 @@ def _today_kst_str() -> str:
     return (datetime.utcnow() + KST_OFFSET).strftime("%Y%m%d")
 
 
-# 종목 캔들(일봉) 조회 - 읽기 전용
+# 종목 캔들(일봉/분봉) 조회 - 읽기 전용
 @router.get("/candles/{symbol}")
 async def read_candles(
     symbol: str,
     overseas: bool = Query(False),
     mrkt_cls_code: str = Query("OQ", description="해외만 사용 - 거래소 구분 (OVERSEAS_MARKET_CLS_CODES 참고)"),
+    interval: str = Query("1d", pattern="^(1d|1m)$", description="1d=일봉, 1m=분봉"),
     current_user: models.User = Depends(auth_service.get_current_user),
 ):
     manager = auth_service.get_user_meritz_manager(current_user)
     if overseas:
-        result = await meritz_client.get_overseas_candles(symbol, mrkt_cls_code=mrkt_cls_code, manager=manager)
+        if interval == "1m":
+            result = await meritz_client.get_overseas_minute_candles(symbol, mrkt_cls_code=mrkt_cls_code, manager=manager)
+        else:
+            result = await meritz_client.get_overseas_candles(symbol, mrkt_cls_code=mrkt_cls_code, manager=manager)
     else:
-        result = await meritz_client.get_candles(symbol, manager=manager)
+        if interval == "1m":
+            result = await meritz_client.get_minute_candles(symbol, manager=manager)
+        else:
+            result = await meritz_client.get_candles(symbol, manager=manager)
     if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "캔들 데이터를 가져오지 못했습니다."))
     return result.get("data", [])

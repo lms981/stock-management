@@ -8,8 +8,10 @@ import {
   getMeritzOverseasOrdersToday,
   getMeritzSellableQuantity,
   getMeritzCandles,
+  getMeritzOrderbook,
   detectMeritzExchange,
   type Candle,
+  type OrderbookEntry,
 } from '../api';
 import CandleChart from './CandleChart';
 
@@ -86,16 +88,51 @@ const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
 // 메리츠 캔들 응답(date는 "YYYYMMDD")을 CandleChart가 기대하는 공통 Candle 모양으로 변환
 const toDashedDate = (ymd: string) => (ymd.length === 8 ? `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}` : ymd);
 
-const normalizeCandles = (rows: Record<string, unknown>[], overseas: boolean, currency: string): Candle[] =>
-  rows.map(r => ({
-    timestamp: toDashedDate(String(r.date ?? '')),
-    openPrice: String(r.oprc ?? '0'),
-    highPrice: String(r.hprc ?? '0'),
-    lowPrice: String(r.lprc ?? '0'),
-    closePrice: String(overseas ? r.prpr ?? '0' : r.stck_clpr ?? '0'),
-    volume: String(r.acml_vol ?? '0'),
-    currency,
-  }));
+const toDashedTime = (hhmmss: string) => (hhmmss.length === 6 ? `${hhmmss.slice(0, 2)}:${hhmmss.slice(2, 4)}:${hhmmss.slice(4, 6)}` : hhmmss);
+
+const todayDashed = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// 분봉 응답은 일봉과 필드명이 다르다 (종가는 stck_prpr/prpr, 날짜는 해외만 korea_date로 내려오고 국내는 없어 오늘 날짜로 채운다)
+const normalizeCandles = (rows: Record<string, unknown>[], overseas: boolean, currency: string, interval: '1d' | '1m'): Candle[] =>
+  rows.map(r => {
+    if (interval === '1m') {
+      const time = toDashedTime(String(r.cntg_hour ?? r.korea_hour ?? ''));
+      const date = overseas ? toDashedDate(String(r.korea_date ?? '')) : todayDashed();
+      return {
+        timestamp: `${date}T${time}`,
+        openPrice: String(r.oprc ?? '0'),
+        highPrice: String(r.hprc ?? '0'),
+        lowPrice: String(r.lprc ?? '0'),
+        closePrice: String(overseas ? r.prpr ?? '0' : r.stck_prpr ?? '0'),
+        volume: String(r.cntg_vol ?? r.acml_vol ?? '0'),
+        currency,
+      };
+    }
+    return {
+      timestamp: toDashedDate(String(r.date ?? '')),
+      openPrice: String(r.oprc ?? '0'),
+      highPrice: String(r.hprc ?? '0'),
+      lowPrice: String(r.lprc ?? '0'),
+      closePrice: String(overseas ? r.prpr ?? '0' : r.stck_clpr ?? '0'),
+      volume: String(r.acml_vol ?? '0'),
+      currency,
+    };
+  });
+
+// 호가 응답 필드명이 거래소별로 조금 다르다 (국내는 1호가만 "askp"/"bidp"로 번호가 없고, 해외는 1~10 전부 번호가 붙는다)
+const normalizeOrderbook = (data: Record<string, unknown>, overseas: boolean): { asks: OrderbookEntry[]; bids: OrderbookEntry[] } => {
+  const str = (v: unknown) => (v == null ? '0' : String(v));
+  const levels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const priceKey = (side: 'ask' | 'bid', n: number) => (!overseas && n === 1 ? `${side}p` : `${side}p${n}`);
+  const build = (side: 'ask' | 'bid') =>
+    levels
+      .map(n => ({ price: str(data[priceKey(side, n)]), volume: str(data[`${side}p_rsqn${n}`]) }))
+      .filter(e => Number(e.price) > 0);
+  return { asks: build('ask'), bids: build('bid') };
+};
 
 const orderStatusLabel = (filled: number, remaining: number) => {
   if (remaining <= 0 && filled > 0) return { label: '체결완료', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
@@ -124,9 +161,12 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
+  const [interval, setInterval] = useState<'1d' | '1m'>('1d');
   const [candles, setCandles] = useState<Candle[]>([]);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
+
+  const [orderbook, setOrderbook] = useState<{ asks: OrderbookEntry[]; bids: OrderbookEntry[] } | null>(null);
 
   // 보유 중이 아니면(knownExchangeCode 없음) 해외종목 거래소를 자동 감지해본다 (신규 매수 전용 보조 기능)
   const [detecting, setDetecting] = useState(false);
@@ -165,15 +205,27 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
     setChartLoading(true);
     setChartError(null);
     const quoteCode = EXCHANGES.find(e => e.value === exchange)?.quoteCode ?? 'OQ';
-    getMeritzCandles(symbol, overseas, quoteCode)
-      .then(rows => setCandles(normalizeCandles(rows, overseas, currency)))
+    getMeritzCandles(symbol, overseas, quoteCode, interval, controller.signal)
+      .then(rows => setCandles(normalizeCandles(rows, overseas, currency, interval)))
       .catch(err => {
         if (axios.isCancel(err)) return;
         setChartError('차트 데이터를 불러오지 못했습니다.');
       })
       .finally(() => setChartLoading(false));
     return () => controller.abort();
-  }, [symbol, overseas, exchange, currency]);
+  }, [symbol, overseas, exchange, currency, interval]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const quoteCode = EXCHANGES.find(e => e.value === exchange)?.quoteCode ?? 'OQ';
+    getMeritzOrderbook(symbol, overseas, quoteCode, controller.signal)
+      .then(data => setOrderbook(normalizeOrderbook(data, overseas)))
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+        setOrderbook(null);
+      });
+    return () => controller.abort();
+  }, [symbol, overseas, exchange]);
 
   const fetchOrders = () => {
     setOrdersLoading(true);
@@ -338,10 +390,56 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
       )}
 
       <div className="mb-6">
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => setInterval('1d')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition ${interval === '1d' ? 'bg-rose-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+          >
+            일봉
+          </button>
+          <button
+            type="button"
+            onClick={() => setInterval('1m')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition ${interval === '1m' ? 'bg-rose-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+          >
+            분봉
+          </button>
+        </div>
         {chartLoading && <div className="p-8 text-center text-gray-400 dark:text-gray-500 text-sm">차트 불러오는 중...</div>}
         {chartError && <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-sm">{chartError}</div>}
         {!chartLoading && !chartError && <CandleChart candles={candles} currency={currency} />}
       </div>
+
+      {orderbook && (orderbook.asks.length > 0 || orderbook.bids.length > 0) && (
+        <div className="mb-6">
+          <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">호가</h5>
+          <div className="text-xs">
+            {[...orderbook.asks].reverse().slice(-5).map((entry, idx) => (
+              <button
+                key={`ask-${idx}`}
+                type="button"
+                onClick={() => orderType === 'LIMIT' && setPrice(entry.price)}
+                className="w-full flex justify-between px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 transition text-blue-500 dark:text-blue-400"
+              >
+                <span className="font-medium">{Number(entry.price).toLocaleString()}</span>
+                <span className="text-gray-400 dark:text-gray-500">{Number(entry.volume).toLocaleString()}</span>
+              </button>
+            ))}
+            {orderbook.bids.slice(0, 5).map((entry, idx) => (
+              <button
+                key={`bid-${idx}`}
+                type="button"
+                onClick={() => orderType === 'LIMIT' && setPrice(entry.price)}
+                className="w-full flex justify-between px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 transition text-red-500 dark:text-red-400"
+              >
+                <span className="font-medium">{Number(entry.price).toLocaleString()}</span>
+                <span className="text-gray-400 dark:text-gray-500">{Number(entry.volume).toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {orderResult ? (
         <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
