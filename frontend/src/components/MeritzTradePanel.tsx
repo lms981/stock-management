@@ -368,27 +368,6 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
         </p>
       </div>
 
-      <div className="flex items-center gap-2 mb-4 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
-        <AlertTriangle size={14} className="shrink-0" />
-        <span>이 주문은 실제 메리츠 계좌에 체결됩니다. 메리츠는 정수 주수만 가능하고(소수점 매수 불가), 조건주문(예약)은 지원하지 않습니다.</span>
-      </div>
-
-      {overseas && (
-        <div className="mb-4 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
-          {autoExchange ? (
-            '보유 내역 기준으로 거래소를 자동으로 선택했습니다. 다른 거래소에 중복 상장된 종목이면 직접 바꿔주세요.'
-          ) : detecting ? (
-            '거래소를 조회해보는 중...'
-          ) : detectedExchange ? (
-            `종목 조회 결과로 거래소를 "${EXCHANGES.find(e => e.value === detectedExchange)?.label}"(으)로 자동 선택했습니다. 틀렸으면 직접 바꿔주세요.`
-          ) : detectAmbiguous ? (
-            '여러 거래소에 중복 상장된 것으로 보여 자동 선택하지 못했습니다. 직접 선택해주세요.'
-          ) : (
-            '거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.'
-          )}
-        </div>
-      )}
-
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-3">
           <button
@@ -438,6 +417,27 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 mb-4 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
+        <AlertTriangle size={14} className="shrink-0" />
+        <span>이 주문은 실제 메리츠 계좌에 체결됩니다. 메리츠는 정수 주수만 가능하고(소수점 매수 불가), 조건주문(예약)은 지원하지 않습니다.</span>
+      </div>
+
+      {overseas && (
+        <div className="mb-4 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
+          {autoExchange ? (
+            '보유 내역 기준으로 거래소를 자동으로 선택했습니다. 다른 거래소에 중복 상장된 종목이면 직접 바꿔주세요.'
+          ) : detecting ? (
+            '거래소를 조회해보는 중...'
+          ) : detectedExchange ? (
+            `종목 조회 결과로 거래소를 "${EXCHANGES.find(e => e.value === detectedExchange)?.label}"(으)로 자동 선택했습니다. 틀렸으면 직접 바꿔주세요.`
+          ) : detectAmbiguous ? (
+            '여러 거래소에 중복 상장된 것으로 보여 자동 선택하지 못했습니다. 직접 선택해주세요.'
+          ) : (
+            '거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.'
+          )}
         </div>
       )}
 
