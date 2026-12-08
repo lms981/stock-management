@@ -384,9 +384,13 @@ async def list_overseas_orders(manager: Optional[MeritzTokenManager] = None) -> 
 
 # ---- 환전 ----
 
-async def get_forex_applied_rate(crcd: str, manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
-    """환전 적용환율 조회. apply_forex_exchange 호출 전에 반드시 이 값을 먼저 받아와야 한다."""
-    return await _authorized_request(manager, "GET", f"{BASE_URL}/forex/v1/rates/applied", params={"crcd": crcd})
+async def get_forex_applied_rate(crcd: str, mnec_clcd: str = "1", manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
+    """환전 적용환율 조회. apply_forex_exchange 호출 전에 반드시 이 값을 먼저 받아와야 한다.
+    mnec_clcd는 필수 파라미터지만 응답엔 매수(tltr_aply_byrt)·매도(tltr_aply_slrt) 환율이 항상 둘 다 내려온다.
+    mnec_clcd: "1"=외화 매수(원화→외화), "2"=외화 매도(외화→원화)."""
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/forex/v1/rates/applied", params={"crcd": crcd, "mnec_clcd": mnec_clcd}
+    )
 
 
 async def apply_forex_exchange(exchange_payload: Dict[str, Any], manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:

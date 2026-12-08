@@ -1,4 +1,5 @@
 # backend/routers/meritz.py
+import asyncio
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -117,6 +118,31 @@ def read_sellable_quantity(
     return {"symbol": symbol, "sellableQuantity": (asset.meritz_quantity or 0.0) if asset else 0.0}
 
 
+# 해외종목 상장 거래소 자동 감지 - 전용 검색 API가 없어서, 틀린 거래소로 조회하면 오류 없이 가격이
+# 0으로 오는 특성(공통 규격 문서 "거래소 코드 혼용" 참고)을 이용해 나스닥/뉴욕/아멕스를 동시에 조회해본다.
+_EXCHANGE_QUOTE_CODES = {"NASDAQ": "OQ", "NYSE": "NY", "AMEX": "AX"}
+
+
+@router.get("/detect-exchange/{symbol}")
+async def detect_exchange(symbol: str, current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    names = list(_EXCHANGE_QUOTE_CODES.keys())
+    results = await asyncio.gather(
+        *(meritz_client.get_overseas_prices(symbol, mrkt_cls_code=code, manager=manager) for code in _EXCHANGE_QUOTE_CODES.values())
+    )
+    matches = []
+    for name, result in zip(names, results):
+        if meritz_client.is_error(result):
+            continue
+        data = result.get("data") or {}
+        try:
+            if float(data.get("prpr") or 0) > 0:
+                matches.append(name)
+        except (TypeError, ValueError):
+            continue
+    return {"matches": matches}
+
+
 # ============================================================
 # ⚠️ 아래는 실제 매수/매도를 실행하는 민감한 API입니다.
 # 메리츠 Open API 명세(meritzapi.json)의 필드명을 그대로 받습니다 (symbol/side 같은 앱 공통 스키마로
@@ -186,9 +212,13 @@ async def read_overseas_orders_today(current_user: models.User = Depends(auth_se
 # ============================================================
 
 @router.get("/forex/applied-rate")
-async def read_forex_applied_rate(crcd: str = Query("USD"), current_user: models.User = Depends(auth_service.get_current_user)):
+async def read_forex_applied_rate(
+    crcd: str = Query("USD"),
+    mnec_clcd: str = Query("1", pattern="^[12]$", description="1=외화 매수(원화→외화), 2=외화 매도(외화→원화)"),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
     manager = auth_service.get_user_meritz_manager(current_user)
-    result = await meritz_client.get_forex_applied_rate(crcd, manager=manager)
+    result = await meritz_client.get_forex_applied_rate(crcd, mnec_clcd=mnec_clcd, manager=manager)
     if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "적용환율 조회에 실패했습니다."))
     return result.get("data", {})
