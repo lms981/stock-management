@@ -49,10 +49,14 @@ async def sync_meritz_portfolio(manager: Optional[MeritzTokenManager] = None) ->
 
     for h in domestic_result.get("data", []) or []:
         qty = float(h.get("rmnd_qty") or 0)
-        if qty <= 0:
+        iscd = h.get("iscd") or ""
+        # 이 계좌의 "국내" 보유종목 응답에 해외 ETF가 거래소접미사("GPIQ.OQ")가 붙은 채로 같이 섞여
+        # 내려온다 (해외 보유종목 조회에 이미 정확한 통화/수량으로 잡혀 있으니 여기서는 건너뛴다).
+        # 실제 국내 종목코드("A005930")는 "."을 포함하지 않으므로 이 조건으로 구분한다.
+        if qty <= 0 or "." in iscd:
             continue
         items.append({
-            "symbol": _strip_domestic_prefix(h.get("iscd", "")),
+            "symbol": _strip_domestic_prefix(iscd),
             "name": h.get("isnm"),
             "quantity": qty,
             "average_purchase_price": h.get("byng_unpr"),
