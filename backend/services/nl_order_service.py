@@ -24,6 +24,8 @@ SYSTEM_INSTRUCTION = (
     "규칙: "
     "1) symbol은 사용자 메시지에 등장한 종목명/코드만 보고 판단해(한국 종목이면 숫자 6자리 종목코드, "
     "해외 종목이면 영문 티커 심볼). 메시지에 종목명이나 심볼이 전혀 없으면 symbol을 빈 문자열(\"\")로 해. "
+    "1-1) companyNameGuess는 반드시 영문 공식 회사명으로 적어(한글을 그대로 쓰면 안 됨) - 이건 나중에 "
+    "영문 종목 검색에 그대로 쓰일 값이라 한글이면 검색이 안 돼. "
     "2) 브로커가 명시 안 되어 있으면 \"TOSS\"로 해. "
     "3) 가격이 명시 안 되어 있으면 orderType은 \"MARKET\", price는 null로 해. "
     "4) 수량이 '얼마치'처럼 금액으로만 주어져서 수량(주)으로 못 바꾸겠으면 quantity를 null로 하고 "
@@ -40,6 +42,12 @@ _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 _QUANTITY_RE = re.compile(r"(\d+(?:\.\d+)?)\s*주")
 _PRICE_KRW_RE = re.compile(r"(\d[\d,]*)\s*원")
 _PRICE_USD_RE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:달러|USD)", re.IGNORECASE)
+
+# orderType도 같은 문제가 있다 ("시장가로 사줘"인데 LIMIT으로, 가격도 없는데 LIMIT으로 내놓는 사례 확인됨).
+# "시장가"/"지정가" 키워드가 있으면 그걸 그대로 따르고, 키워드도 없고 가격도 전혀 못 찾았으면 지정가가
+# 성립할 수 없으니(얼마에 지정할지 모름) MARKET으로 본다.
+_MARKET_KEYWORD_RE = re.compile(r"시장가")
+_LIMIT_KEYWORD_RE = re.compile(r"지정가")
 
 
 def _extract_quantity_fallback(text: str) -> Optional[float]:
@@ -157,10 +165,20 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
             quantity = fallback_quantity
             ambiguous = False
             notes = None
-    if order_type == "LIMIT" and not isinstance(price, (int, float)):
-        fallback_price = _extract_price_fallback(text, provisional_market)
-        if fallback_price is not None:
-            price = fallback_price
+
+    price_from_text = _extract_price_fallback(text, provisional_market)
+    if _MARKET_KEYWORD_RE.search(text):
+        order_type = "MARKET"
+    elif _LIMIT_KEYWORD_RE.search(text):
+        order_type = "LIMIT"
+    elif price_from_text is None and not isinstance(price, (int, float)):
+        order_type = "MARKET"  # 키워드도 없고 가격도 전혀 없으면 지정가가 성립하지 않음
+
+    if order_type == "LIMIT":
+        if not isinstance(price, (int, float)) and price_from_text is not None:
+            price = price_from_text
+    else:
+        price = None  # 시장가는 가격이 없다 (LLM이 헷갈려서 값을 넣었어도 무시)
 
     # 심볼이 실제로 존재하는지 토스의 "심볼로 종목 조회"로 검증한다 (LLM이 틀린 티커를 지어낼 수 있어서,
     # 추정값이 아니라 실제 조회된 이름/통화/현재가를 사람이 눈으로 보고 확인하게 한다).
