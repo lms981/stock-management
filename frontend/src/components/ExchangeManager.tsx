@@ -9,6 +9,8 @@ import {
   getUsdKrwRate,
   syncCashFromToss,
   syncCashFromMeritz,
+  getMeritzForexAppliedRate,
+  applyMeritzForexExchange,
   updateCashBalance,
   type Currency,
   type ExchangeHistoryEntry,
@@ -57,6 +59,15 @@ const ExchangeManager: React.FC = () => {
 
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
+
+  // 메리츠 실시간 환전 (실제 메리츠 계좌에서 체결됨 - 아래 "수동자산"의 기록용 환전과는 별개)
+  const [meritzFxDirection, setMeritzFxDirection] = useState<'1' | '2'>('1');
+  const [meritzFxAmount, setMeritzFxAmount] = useState('');
+  const [meritzFxRate, setMeritzFxRate] = useState<Record<string, unknown> | null>(null);
+  const [meritzFxQuoting, setMeritzFxQuoting] = useState(false);
+  const [meritzFxSubmitting, setMeritzFxSubmitting] = useState(false);
+  const [meritzFxError, setMeritzFxError] = useState<string | null>(null);
+  const [meritzFxResult, setMeritzFxResult] = useState<Record<string, unknown> | null>(null);
 
   const fromCurrency: Currency = direction === 'KRW_TO_USD' ? 'KRW' : 'USD';
   const toCurrency: Currency = direction === 'KRW_TO_USD' ? 'USD' : 'KRW';
@@ -215,6 +226,49 @@ const ExchangeManager: React.FC = () => {
     }
   };
 
+  const handleQuoteMeritzFx = async () => {
+    setMeritzFxError(null);
+    setMeritzFxResult(null);
+    if (!meritzFxAmount || Number(meritzFxAmount) <= 0) {
+      setMeritzFxError('환전할 달러 금액을 입력해주세요.');
+      return;
+    }
+    setMeritzFxQuoting(true);
+    try {
+      const res = await getMeritzForexAppliedRate('USD', meritzFxDirection);
+      setMeritzFxRate(res);
+    } catch (err) {
+      setMeritzFxError(extractErrorMessage(err, '환율 조회에 실패했습니다.'));
+    } finally {
+      setMeritzFxQuoting(false);
+    }
+  };
+
+  const handleSubmitMeritzFx = async () => {
+    if (!meritzFxRate) return;
+    setMeritzFxSubmitting(true);
+    setMeritzFxError(null);
+    try {
+      const appliedRate = meritzFxDirection === '1' ? meritzFxRate.tltr_aply_byrt : meritzFxRate.tltr_aply_slrt;
+      const result = await applyMeritzForexExchange({
+        crcd: 'USD',
+        mnec_clcd: meritzFxDirection,
+        frcr_amt: meritzFxAmount,
+        wncr_amt: 0,
+        exrt_stnd_time: meritzFxRate.exrt_stnd_time,
+        iqry_exrt: appliedRate,
+      });
+      setMeritzFxResult(result);
+      setMeritzFxRate(null);
+      setMeritzFxAmount('');
+      await fetchAll();
+    } catch (err) {
+      setMeritzFxError(extractErrorMessage(err, '환전 신청에 실패했습니다.'));
+    } finally {
+      setMeritzFxSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -310,6 +364,92 @@ const ExchangeManager: React.FC = () => {
             </span>
           </div>
         </div>
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">메리츠 실시간 환전</h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          아래 "수동자산 설정"과 달리, 여기는 실제 메리츠 계좌에서 원화/달러를 즉시 환전합니다. 신청 전 환율을 먼저 조회해 확인하세요.
+        </p>
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => { setMeritzFxDirection('1'); setMeritzFxRate(null); setMeritzFxResult(null); }}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${meritzFxDirection === '1' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+          >
+            원화 → 달러 (매수)
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMeritzFxDirection('2'); setMeritzFxRate(null); setMeritzFxResult(null); }}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${meritzFxDirection === '2' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+          >
+            달러 → 원화 (매도)
+          </button>
+        </div>
+
+        {meritzFxResult ? (
+          <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
+            환전이 체결되었습니다. (적용환율 {String(meritzFxResult.aply_exrt)}, 원화 거래금액 ₩{Number(meritzFxResult.tr_amt).toLocaleString()})
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row gap-2 items-end">
+            <div className="flex-1 w-full">
+              <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
+                {meritzFxDirection === '1' ? '매수할 달러 금액 (USD)' : '매도할 달러 금액 (USD)'}
+              </label>
+              <input
+                value={meritzFxAmount}
+                onChange={e => { setMeritzFxAmount(e.target.value); setMeritzFxRate(null); }}
+                placeholder="100"
+                className={inputClass}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleQuoteMeritzFx}
+              disabled={meritzFxQuoting}
+              className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
+            >
+              {meritzFxQuoting ? '조회 중...' : '환율 조회'}
+            </button>
+          </div>
+        )}
+
+        {meritzFxError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{meritzFxError}</p>}
+
+        {meritzFxRate && !meritzFxResult && (
+          <div className="mt-3 p-3 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2">
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              적용환율{' '}
+              <span className="font-semibold text-gray-900 dark:text-gray-100">
+                {String(meritzFxDirection === '1' ? meritzFxRate.tltr_aply_byrt : meritzFxRate.tltr_aply_slrt)}
+              </span>
+              {' '}기준, 약 ₩
+              {Math.round(
+                Number(meritzFxAmount) * Number(meritzFxDirection === '1' ? meritzFxRate.tltr_aply_byrt : meritzFxRate.tltr_aply_slrt)
+              ).toLocaleString()}
+              으로 {meritzFxDirection === '1' ? '매수' : '매도'}합니다. 실행할까요?
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleSubmitMeritzFx}
+                disabled={meritzFxSubmitting}
+                className="flex-1 px-4 py-2 bg-rose-600 hover:bg-rose-700 rounded-lg text-sm font-medium text-white transition disabled:opacity-50"
+              >
+                {meritzFxSubmitting ? '실행 중...' : '환전 실행'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMeritzFxRate(null)}
+                className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+              >
+                취소
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">

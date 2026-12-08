@@ -7,7 +7,11 @@ import {
   getMeritzOrders,
   getMeritzOverseasOrdersToday,
   getMeritzSellableQuantity,
+  getMeritzCandles,
+  detectMeritzExchange,
+  type Candle,
 } from '../api';
+import CandleChart from './CandleChart';
 
 interface Props {
   symbol: string;
@@ -34,11 +38,11 @@ const extractErrorMessage = (err: unknown, fallback: string) => {
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
 
-// backend/meritz_client.py의 코드와 동일하게 맞춰야 함
+// backend/meritz_client.py의 코드와 동일하게 맞춰야 함 (orderCode=주문용 숫자코드, quoteCode=시세조회용 코드)
 const EXCHANGES = [
-  { value: 'NASDAQ', label: '나스닥', orderCode: '0537' },
-  { value: 'NYSE', label: '뉴욕', orderCode: '0321' },
-  { value: 'AMEX', label: '아멕스', orderCode: '0066' },
+  { value: 'NASDAQ', label: '나스닥', orderCode: '0537', quoteCode: 'OQ' },
+  { value: 'NYSE', label: '뉴욕', orderCode: '0321', quoteCode: 'NY' },
+  { value: 'AMEX', label: '아멕스', orderCode: '0066', quoteCode: 'AX' },
 ] as const;
 
 type ExchangeValue = (typeof EXCHANGES)[number]['value'];
@@ -79,6 +83,20 @@ const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
   };
 };
 
+// 메리츠 캔들 응답(date는 "YYYYMMDD")을 CandleChart가 기대하는 공통 Candle 모양으로 변환
+const toDashedDate = (ymd: string) => (ymd.length === 8 ? `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}` : ymd);
+
+const normalizeCandles = (rows: Record<string, unknown>[], overseas: boolean, currency: string): Candle[] =>
+  rows.map(r => ({
+    timestamp: toDashedDate(String(r.date ?? '')),
+    openPrice: String(r.oprc ?? '0'),
+    highPrice: String(r.hprc ?? '0'),
+    lowPrice: String(r.lprc ?? '0'),
+    closePrice: String(overseas ? r.prpr ?? '0' : r.stck_clpr ?? '0'),
+    volume: String(r.acml_vol ?? '0'),
+    currency,
+  }));
+
 const orderStatusLabel = (filled: number, remaining: number) => {
   if (remaining <= 0 && filled > 0) return { label: '체결완료', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
   if (filled > 0 && remaining > 0) return { label: '부분체결', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
@@ -106,9 +124,56 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+
+  // 보유 중이 아니면(knownExchangeCode 없음) 해외종목 거래소를 자동 감지해본다 (신규 매수 전용 보조 기능)
+  const [detecting, setDetecting] = useState(false);
+  const [detectedExchange, setDetectedExchange] = useState<ExchangeValue | null>(null);
+  const [detectAmbiguous, setDetectAmbiguous] = useState(false);
+
   useEffect(() => {
     if (orderType === 'MARKET') setPrice('');
   }, [orderType]);
+
+  useEffect(() => {
+    if (!overseas || autoExchange) return;
+    const controller = new AbortController();
+    setDetecting(true);
+    setDetectAmbiguous(false);
+    detectMeritzExchange(symbol, controller.signal)
+      .then(res => {
+        if (res.matches.length === 1) {
+          const ex = res.matches[0] as ExchangeValue;
+          setDetectedExchange(ex);
+          setExchange(ex);
+        } else if (res.matches.length > 1) {
+          setDetectAmbiguous(true);
+        }
+      })
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+      })
+      .finally(() => setDetecting(false));
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, overseas, autoExchange]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setChartLoading(true);
+    setChartError(null);
+    const quoteCode = EXCHANGES.find(e => e.value === exchange)?.quoteCode ?? 'OQ';
+    getMeritzCandles(symbol, overseas, quoteCode)
+      .then(rows => setCandles(normalizeCandles(rows, overseas, currency)))
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+        setChartError('차트 데이터를 불러오지 못했습니다.');
+      })
+      .finally(() => setChartLoading(false));
+    return () => controller.abort();
+  }, [symbol, overseas, exchange, currency]);
 
   const fetchOrders = () => {
     setOrdersLoading(true);
@@ -258,11 +323,25 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
 
       {overseas && (
         <div className="mb-4 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
-          {autoExchange
-            ? '보유 내역 기준으로 거래소를 자동으로 선택했습니다. 다른 거래소에 중복 상장된 종목이면 직접 바꿔주세요.'
-            : '보유 중이 아니라 거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.'}
+          {autoExchange ? (
+            '보유 내역 기준으로 거래소를 자동으로 선택했습니다. 다른 거래소에 중복 상장된 종목이면 직접 바꿔주세요.'
+          ) : detecting ? (
+            '거래소를 조회해보는 중...'
+          ) : detectedExchange ? (
+            `종목 조회 결과로 거래소를 "${EXCHANGES.find(e => e.value === detectedExchange)?.label}"(으)로 자동 선택했습니다. 틀렸으면 직접 바꿔주세요.`
+          ) : detectAmbiguous ? (
+            '여러 거래소에 중복 상장된 것으로 보여 자동 선택하지 못했습니다. 직접 선택해주세요.'
+          ) : (
+            '거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.'
+          )}
         </div>
       )}
+
+      <div className="mb-6">
+        {chartLoading && <div className="p-8 text-center text-gray-400 dark:text-gray-500 text-sm">차트 불러오는 중...</div>}
+        {chartError && <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-sm">{chartError}</div>}
+        {!chartLoading && !chartError && <CandleChart candles={candles} currency={currency} />}
+      </div>
 
       {orderResult ? (
         <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">

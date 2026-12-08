@@ -408,6 +408,27 @@ export const getMeritzOrders = (oderDate?: string, symbol?: string, signal?: Abo
 export const getMeritzOverseasOrdersToday = (signal?: AbortSignal) =>
   axios.get<Record<string, unknown>[]>(`${API_BASE}/meritz/orders/overseas-today`, { signal }).then(res => res.data);
 
+// 신규(미보유) 해외종목의 상장 거래소 추정 - 전용 검색 API가 없어 나스닥/뉴욕/아멕스를 동시에 조회해 알아냄
+export const detectMeritzExchange = (symbol: string, signal?: AbortSignal) =>
+  axios
+    .get<{ matches: string[] }>(`${API_BASE}/meritz/detect-exchange/${encodeURIComponent(symbol)}`, { signal })
+    .then(res => res.data);
+
+// 메리츠 실시간 환전 - 적용환율 조회 후 그 값을 그대로 신청에 넘겨야 함
+export const getMeritzForexAppliedRate = (crcd: string, mnecClcd: '1' | '2') =>
+  axios
+    .get<Record<string, unknown>>(`${API_BASE}/meritz/forex/applied-rate`, { params: { crcd, mnec_clcd: mnecClcd } })
+    .then(res => res.data);
+
+// ⚠️ 실제 자산에 영향을 주는 민감한 API입니다.
+export const applyMeritzForexExchange = (payload: Record<string, unknown>) =>
+  axios.post<Record<string, unknown>>(`${API_BASE}/meritz/forex/exchanges`, payload).then(res => res.data);
+
+export const getMeritzForexHistory = (startDate: string, endDate: string) =>
+  axios
+    .get<Record<string, unknown>[]>(`${API_BASE}/meritz/forex/history`, { params: { iqry_sta_date: startDate, iqry_fin_date: endDate } })
+    .then(res => res.data);
+
 // My Stocks 현금(KRW/USD)의 보유 자산 그룹 배정 - 현금은 실제 Asset row가 아니라 통화별로 그룹을 저장/조회
 export interface CashGroupSettings {
   krwGroupId: number | null;
