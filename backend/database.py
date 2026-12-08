@@ -74,6 +74,12 @@ def run_startup_migrations():
             "daily_summary_last_sent_date": "VARCHAR",
             "manual_usd_krw_rate": "FLOAT",
             "manual_usd_krw_rate_date": "VARCHAR",
+            "llm_provider": "VARCHAR DEFAULT 'GEMINI'",
+            "llm_model": "VARCHAR",
+            "anthropic_api_key_encrypted": "VARCHAR",
+            "openai_api_key_encrypted": "VARCHAR",
+            "gemini_api_key_encrypted": "VARCHAR",
+            "ollama_base_url": "VARCHAR",
         },
         "assets": {
             "group_id": "INTEGER",

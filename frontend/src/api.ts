@@ -75,6 +75,43 @@ export const updateMeritzCredentials = (payload: MeritzCredentialsInput) =>
 export const clearMeritzCredentials = () =>
   axios.delete<UserProfile>(`${API_BASE}/auth/meritz-credentials`).then(res => res.data);
 
+// AI 분석에 쓸 LLM 프로바이더/모델 선택 + 개인 키(토스/메리츠와 동일하게 서버에 암호화 저장)/Ollama 연동
+export type LlmProvider = 'GEMINI' | 'ANTHROPIC' | 'OPENAI' | 'OLLAMA';
+
+export interface LlmSettings {
+  provider: LlmProvider;
+  model: string | null;
+  hasAnthropicKey: boolean;
+  hasOpenaiKey: boolean;
+  hasGeminiKey: boolean;
+  ollamaBaseUrl: string | null;
+}
+
+export interface LlmModelEntry {
+  id: string;
+  label?: string | null;
+}
+
+export const getLlmSettings = () => axios.get<LlmSettings>(`${API_BASE}/llm/settings`).then(res => res.data);
+
+export const updateLlmSettings = (payload: { provider?: LlmProvider; model?: string }) =>
+  axios.put<LlmSettings>(`${API_BASE}/llm/settings`, payload).then(res => res.data);
+
+export const updateLlmKey = (provider: 'anthropic' | 'openai' | 'gemini', apiKey: string) =>
+  axios.put<LlmSettings>(`${API_BASE}/llm/keys/${provider}`, { api_key: apiKey }).then(res => res.data);
+
+export const clearLlmKey = (provider: 'anthropic' | 'openai' | 'gemini') =>
+  axios.delete<LlmSettings>(`${API_BASE}/llm/keys/${provider}`).then(res => res.data);
+
+export const updateOllamaBaseUrl = (baseUrl: string) =>
+  axios.put<LlmSettings>(`${API_BASE}/llm/ollama`, { base_url: baseUrl }).then(res => res.data);
+
+export const clearOllamaBaseUrl = () => axios.delete<LlmSettings>(`${API_BASE}/llm/ollama`).then(res => res.data);
+
+// 모델 목록은 하드코딩하지 않고 그때그때 프로바이더 API에서 받아온다 (Ollama는 이 호출 자체가 연결 테스트도 됨)
+export const getLlmModels = (provider: LlmProvider) =>
+  axios.get<{ models: LlmModelEntry[] }>(`${API_BASE}/llm/models`, { params: { provider } }).then(res => res.data.models);
+
 export interface AssetSummary {
   id: number;
   symbol: string;

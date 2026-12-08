@@ -5,12 +5,12 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 import models, schemas
-from http_utils import send_request
-from services import db_portfolio_service, exchange_service, dividend_service
+from services import db_portfolio_service, exchange_service, dividend_service, llm_service
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+# GEMINI는 사용자가 아직 모델을 고르지 않았을 때 기존 동작(이 env 기본값)을 그대로 유지하기 위한
+# 기본값이다. 다른 프로바이더는 모델을 하드코딩해서 추측하지 않고, 고르지 않았으면 안내만 한다
+# (llm_service.call_llm 참고).
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
 
 REGENERATE_COOLDOWN_SECONDS = 30
 
@@ -62,8 +62,11 @@ async def get_latest_analysis(db: Session, user_id: int) -> schemas.PortfolioAiA
 
 
 async def generate_analysis(db: Session, user_id: int) -> schemas.PortfolioAiAnalysisResponse:
-    if not GEMINI_API_KEY:
-        raise HTTPException(status_code=400, detail="GEMINI_API_KEY가 설정되어 있지 않습니다.")
+    user = db.get(models.User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다.")
+    provider = user.llm_provider or "GEMINI"
+    model = user.llm_model or (DEFAULT_GEMINI_MODEL if provider == "GEMINI" else None)
 
     existing = db.query(models.PortfolioAiAnalysis).filter(models.PortfolioAiAnalysis.user_id == user_id).first()
     if existing and existing.created_at and existing.created_at > datetime.utcnow() - timedelta(seconds=REGENERATE_COOLDOWN_SECONDS):
@@ -79,24 +82,7 @@ async def generate_analysis(db: Session, user_id: int) -> schemas.PortfolioAiAna
 
     prompt = _build_portfolio_prompt(assets, balance, dividend_totals)
 
-    result = await send_request(
-        method="POST",
-        url=f"{GEMINI_BASE_URL}/models/{GEMINI_MODEL}:generateContent",
-        params={"key": GEMINI_API_KEY},
-        json_body={
-            "system_instruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
-            "contents": [{"parts": [{"text": prompt}]}],
-        },
-        timeout=30.0,
-    )
-
-    if result.get("status") == "ERROR":
-        raise HTTPException(status_code=502, detail="AI 분석 요청에 실패했습니다. 잠시 후 다시 시도해주세요.")
-
-    try:
-        content = result["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError):
-        raise HTTPException(status_code=502, detail="AI 응답을 해석하지 못했습니다.")
+    content = await llm_service.call_llm(user, provider, model, SYSTEM_INSTRUCTION, prompt)
 
     if existing:
         existing.content = content

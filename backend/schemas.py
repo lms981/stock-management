@@ -255,11 +255,37 @@ class MeritzCredentialsUpdate(BaseModel):
     meritz_client_id: str = Field(..., min_length=1)
     meritz_api_key: str = Field(..., min_length=1)
 
-# AI(Gemini) 포트폴리오 분석 응답 타입 - 참고용 코멘터리이며 투자 자문이 아님
+# AI 포트폴리오 분석 응답 타입 - 참고용 코멘터리이며 투자 자문이 아님
 class PortfolioAiAnalysisResponse(BaseModel):
     available: bool
     content: Optional[str] = None
     generatedAt: Optional[datetime] = None
+
+# AI 분석에 쓸 LLM 프로바이더/모델 선택 + 개인 키/Ollama 연동 여부
+class LlmSettingsResponse(BaseModel):
+    provider: str
+    model: Optional[str] = None
+    hasAnthropicKey: bool = False
+    hasOpenaiKey: bool = False
+    hasGeminiKey: bool = False
+    ollamaBaseUrl: Optional[str] = None
+
+class LlmSettingsUpdate(BaseModel):
+    provider: Optional[str] = Field(None, pattern="^(GEMINI|ANTHROPIC|OPENAI|OLLAMA)$")
+    model: Optional[str] = None
+
+class LlmKeyUpdate(BaseModel):
+    api_key: str = Field(..., min_length=1)
+
+class OllamaBaseUrlUpdate(BaseModel):
+    base_url: str = Field(..., min_length=1)
+
+class LlmModelEntry(BaseModel):
+    id: str
+    label: Optional[str] = None
+
+class LlmModelsResponse(BaseModel):
+    models: List[LlmModelEntry]
 
 # 배당금 수령 기록 등록 요청 타입
 class DividendHistoryCreate(BaseModel):

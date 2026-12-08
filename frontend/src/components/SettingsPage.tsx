@@ -2,16 +2,26 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Bell, BellOff, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react';
 import {
+  clearLlmKey,
   clearMeritzCredentials,
+  clearOllamaBaseUrl,
   clearTossCredentials,
   getDailySummarySettings,
+  getLlmModels,
+  getLlmSettings,
   getMe,
   getRebalanceSettings,
   updateDailySummarySettings,
+  updateLlmKey,
+  updateLlmSettings,
   updateMeritzCredentials,
+  updateOllamaBaseUrl,
   updateRebalanceSettings,
   updateTossCredentials,
   type DailySummarySettings,
+  type LlmModelEntry,
+  type LlmProvider,
+  type LlmSettings,
   type RebalanceSettings,
   type UserProfile,
 } from '../api';
@@ -28,6 +38,69 @@ const extractErrorMessage = (err: unknown, fallback: string) => {
   }
   return fallback;
 };
+
+const LLM_PROVIDER_LABELS: Record<LlmProvider, string> = {
+  GEMINI: '제미나이',
+  ANTHROPIC: '클로드',
+  OPENAI: 'GPT',
+  OLLAMA: 'Ollama (로컬/사내망)',
+};
+
+// 토스/메리츠 키 입력란과 같은 모양(등록 여부 뱃지 + 입력 + 저장/해제)을 LLM 키 4개에서 재사용
+const LlmKeyField: React.FC<{
+  label: string;
+  hasValue: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  onSave: () => void;
+  onClear: () => void;
+  saving: boolean;
+  clearing: boolean;
+  type?: 'password' | 'text';
+  placeholder?: string;
+}> = ({ label, hasValue, value, onChange, onSave, onClear, saving, clearing, type = 'password', placeholder }) => (
+  <div className="flex items-end gap-2 flex-wrap">
+    <div className="flex-1 min-w-[180px]">
+      <label className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 mb-1">
+        {label}
+        {hasValue ? (
+          <span className="flex items-center gap-1 text-[11px] text-green-600 dark:text-green-400">
+            <ShieldCheck size={11} /> 등록됨
+          </span>
+        ) : (
+          <span className="flex items-center gap-1 text-[11px] text-gray-400 dark:text-gray-500">
+            <ShieldOff size={11} /> 미등록
+          </span>
+        )}
+      </label>
+      <input
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        type={type}
+        placeholder={placeholder ?? (hasValue ? '변경하려면 새로 입력' : '입력')}
+        className={inputClass}
+      />
+    </div>
+    <button
+      type="button"
+      onClick={onSave}
+      disabled={saving || !value.trim()}
+      className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50 whitespace-nowrap"
+    >
+      {saving ? '저장 중...' : '저장'}
+    </button>
+    {hasValue && (
+      <button
+        type="button"
+        onClick={onClear}
+        disabled={clearing}
+        className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
+      >
+        {clearing ? '해제 중...' : '해제'}
+      </button>
+    )}
+  </div>
+);
 
 const SettingsPage: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -58,6 +131,25 @@ const SettingsPage: React.FC = () => {
   const [dailySummarySaving, setDailySummarySaving] = useState(false);
   const [dailySummaryError, setDailySummaryError] = useState<string | null>(null);
 
+  // AI 분석에 쓸 LLM 프로바이더/모델 - 사용자별로 서버에 저장되어 기억됨
+  const [llmSettings, setLlmSettings] = useState<LlmSettings | null>(null);
+  const [llmProviderSaving, setLlmProviderSaving] = useState(false);
+  const [llmError, setLlmError] = useState<string | null>(null);
+  const [llmMessage, setLlmMessage] = useState<string | null>(null);
+
+  const [anthropicKeyInput, setAnthropicKeyInput] = useState('');
+  const [openaiKeyInput, setOpenaiKeyInput] = useState('');
+  const [geminiKeyInput, setGeminiKeyInput] = useState('');
+  const [ollamaBaseUrlInput, setOllamaBaseUrlInput] = useState('');
+  const [keySaving, setKeySaving] = useState<LlmProvider | null>(null);
+  const [keyClearing, setKeyClearing] = useState<LlmProvider | null>(null);
+
+  const [modelInput, setModelInput] = useState('');
+  const [modelOptions, setModelOptions] = useState<LlmModelEntry[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelSaving, setModelSaving] = useState(false);
+
   const fetchProfile = () => {
     getMe()
       .then(setProfile)
@@ -73,7 +165,127 @@ const SettingsPage: React.FC = () => {
         if (s.time) setDailySummaryTime(s.time);
       })
       .catch(() => {});
+    getLlmSettings()
+      .then(s => {
+        setLlmSettings(s);
+        setModelInput(s.model || '');
+        setOllamaBaseUrlInput(s.ollamaBaseUrl || '');
+      })
+      .catch(() => {});
   }, []);
+
+  const handleSelectLlmProvider = async (provider: LlmProvider) => {
+    if (!llmSettings || llmSettings.provider === provider) return;
+    setLlmError(null);
+    setLlmMessage(null);
+    setLlmProviderSaving(true);
+    try {
+      const updated = await updateLlmSettings({ provider });
+      setLlmSettings(updated);
+      setModelInput(updated.model || '');
+      setModelOptions([]);
+      setModelsError(null);
+    } catch (err) {
+      setLlmError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setLlmProviderSaving(false);
+    }
+  };
+
+  const handleSaveLlmKey = async (provider: 'anthropic' | 'openai' | 'gemini', value: string, onSaved: () => void) => {
+    if (!value.trim()) return;
+    setLlmError(null);
+    setLlmMessage(null);
+    setKeySaving(provider.toUpperCase() as LlmProvider);
+    try {
+      const updated = await updateLlmKey(provider, value.trim());
+      setLlmSettings(updated);
+      onSaved();
+      setLlmMessage('저장했습니다.');
+    } catch (err) {
+      setLlmError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setKeySaving(null);
+    }
+  };
+
+  const handleClearLlmKey = async (provider: 'anthropic' | 'openai' | 'gemini') => {
+    setLlmError(null);
+    setLlmMessage(null);
+    setKeyClearing(provider.toUpperCase() as LlmProvider);
+    try {
+      const updated = await clearLlmKey(provider);
+      setLlmSettings(updated);
+      setLlmMessage('연동을 해제했습니다.');
+    } catch (err) {
+      setLlmError(extractErrorMessage(err, '해제에 실패했습니다.'));
+    } finally {
+      setKeyClearing(null);
+    }
+  };
+
+  const handleSaveOllamaBaseUrl = async () => {
+    if (!ollamaBaseUrlInput.trim()) return;
+    setLlmError(null);
+    setLlmMessage(null);
+    setKeySaving('OLLAMA');
+    try {
+      const updated = await updateOllamaBaseUrl(ollamaBaseUrlInput.trim());
+      setLlmSettings(updated);
+      setLlmMessage('저장했습니다. "모델 불러오기"로 연결을 확인해보세요.');
+    } catch (err) {
+      setLlmError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setKeySaving(null);
+    }
+  };
+
+  const handleClearOllamaBaseUrl = async () => {
+    setLlmError(null);
+    setLlmMessage(null);
+    setKeyClearing('OLLAMA');
+    try {
+      const updated = await clearOllamaBaseUrl();
+      setLlmSettings(updated);
+      setOllamaBaseUrlInput('');
+      setLlmMessage('연동을 해제했습니다.');
+    } catch (err) {
+      setLlmError(extractErrorMessage(err, '해제에 실패했습니다.'));
+    } finally {
+      setKeyClearing(null);
+    }
+  };
+
+  const handleLoadLlmModels = async () => {
+    if (!llmSettings) return;
+    setModelsError(null);
+    setModelsLoading(true);
+    try {
+      const models = await getLlmModels(llmSettings.provider);
+      setModelOptions(models);
+      if (models.length === 0) setModelsError('사용 가능한 모델이 없습니다.');
+    } catch (err) {
+      setModelsError(extractErrorMessage(err, '모델 목록을 가져오지 못했습니다.'));
+    } finally {
+      setModelsLoading(false);
+    }
+  };
+
+  const handleSaveLlmModel = async () => {
+    if (!modelInput.trim()) return;
+    setLlmError(null);
+    setLlmMessage(null);
+    setModelSaving(true);
+    try {
+      const updated = await updateLlmSettings({ model: modelInput.trim() });
+      setLlmSettings(updated);
+      setLlmMessage('모델을 저장했습니다.');
+    } catch (err) {
+      setLlmError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setModelSaving(false);
+    }
+  };
 
   const handleToggleDailySummary = async () => {
     if (!dailySummary) return;
@@ -342,6 +554,131 @@ const SettingsPage: React.FC = () => {
         </form>
         {meritzError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{meritzError}</p>}
         {meritzMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{meritzMessage}</p>}
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1">AI 분석 LLM 설정</h3>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          포트폴리오 AI 분석에 어떤 LLM을 쓸지 고릅니다. 프로바이더마다 API 키를 등록해야 쓸 수 있고, Ollama는 키 대신 접속 가능한 서버 주소만 등록하면 됩니다.
+        </p>
+
+        <div className="flex items-center gap-2 mb-4 flex-wrap">
+          {(Object.keys(LLM_PROVIDER_LABELS) as LlmProvider[]).map(p => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => handleSelectLlmProvider(p)}
+              disabled={llmProviderSaving}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition disabled:opacity-50 ${
+                llmSettings?.provider === p
+                  ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
+                  : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+              }`}
+            >
+              {LLM_PROVIDER_LABELS[p]}
+            </button>
+          ))}
+        </div>
+
+        {llmSettings?.provider === 'GEMINI' && (
+          <LlmKeyField
+            label="Gemini API 키"
+            hasValue={llmSettings.hasGeminiKey}
+            value={geminiKeyInput}
+            onChange={setGeminiKeyInput}
+            onSave={() => handleSaveLlmKey('gemini', geminiKeyInput, () => setGeminiKeyInput(''))}
+            onClear={() => handleClearLlmKey('gemini')}
+            saving={keySaving === 'GEMINI'}
+            clearing={keyClearing === 'GEMINI'}
+            placeholder={llmSettings.hasGeminiKey ? '변경하려면 새 키 입력 (등록하지 않으면 서버 기본 키 사용)' : 'API 키 입력 (등록하지 않으면 서버 기본 키 사용)'}
+          />
+        )}
+        {llmSettings?.provider === 'ANTHROPIC' && (
+          <LlmKeyField
+            label="Anthropic(Claude) API 키"
+            hasValue={llmSettings.hasAnthropicKey}
+            value={anthropicKeyInput}
+            onChange={setAnthropicKeyInput}
+            onSave={() => handleSaveLlmKey('anthropic', anthropicKeyInput, () => setAnthropicKeyInput(''))}
+            onClear={() => handleClearLlmKey('anthropic')}
+            saving={keySaving === 'ANTHROPIC'}
+            clearing={keyClearing === 'ANTHROPIC'}
+          />
+        )}
+        {llmSettings?.provider === 'OPENAI' && (
+          <LlmKeyField
+            label="OpenAI(GPT) API 키"
+            hasValue={llmSettings.hasOpenaiKey}
+            value={openaiKeyInput}
+            onChange={setOpenaiKeyInput}
+            onSave={() => handleSaveLlmKey('openai', openaiKeyInput, () => setOpenaiKeyInput(''))}
+            onClear={() => handleClearLlmKey('openai')}
+            saving={keySaving === 'OPENAI'}
+            clearing={keyClearing === 'OPENAI'}
+          />
+        )}
+        {llmSettings?.provider === 'OLLAMA' && (
+          <LlmKeyField
+            label="Ollama 서버 주소"
+            type="text"
+            hasValue={!!llmSettings.ollamaBaseUrl}
+            value={ollamaBaseUrlInput}
+            onChange={setOllamaBaseUrlInput}
+            onSave={handleSaveOllamaBaseUrl}
+            onClear={handleClearOllamaBaseUrl}
+            saving={keySaving === 'OLLAMA'}
+            clearing={keyClearing === 'OLLAMA'}
+            placeholder="예: http://<tailscale 호스트 또는 IP>:11434"
+          />
+        )}
+
+        <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+          <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">사용할 모델</label>
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              list="llm-model-options"
+              value={modelInput}
+              onChange={e => setModelInput(e.target.value)}
+              placeholder="모델 ID (불러오기로 목록에서 고르거나 직접 입력)"
+              className={`${inputClass} flex-1 min-w-[200px]`}
+            />
+            <datalist id="llm-model-options">
+              {modelOptions.map(m => (
+                <option key={m.id} value={m.id}>{m.label || m.id}</option>
+              ))}
+            </datalist>
+            <button
+              type="button"
+              onClick={handleLoadLlmModels}
+              disabled={modelsLoading}
+              className="flex items-center gap-1 px-3 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw size={12} className={modelsLoading ? 'animate-spin' : ''} />
+              {modelsLoading ? '불러오는 중...' : '모델 불러오기'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveLlmModel}
+              disabled={modelSaving || !modelInput.trim()}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50 whitespace-nowrap"
+            >
+              {modelSaving ? '저장 중...' : '저장'}
+            </button>
+          </div>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">
+            모델 목록은 하드코딩하지 않고 그때그때 프로바이더에서 직접 받아와요.
+            {llmSettings?.provider === 'OLLAMA' && ' Ollama는 이 버튼이 서버 연결 확인도 됩니다 (주소가 틀렸거나 Tailscale 연결이 안 되어 있으면 여기서 바로 에러로 보여요).'}
+          </p>
+          {modelsError && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{modelsError}</p>}
+          {llmSettings?.model && (
+            <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
+              현재 저장된 모델: <span className="text-gray-700 dark:text-gray-300 font-medium">{llmSettings.model}</span>
+            </p>
+          )}
+        </div>
+
+        {llmError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{llmError}</p>}
+        {llmMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{llmMessage}</p>}
       </div>
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">

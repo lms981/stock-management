@@ -97,6 +97,16 @@ class User(Base):
     meritz_client_id_encrypted = Column(String, nullable=True)
     meritz_api_key_encrypted = Column(String, nullable=True)
 
+    # AI 분석에 쓸 LLM 프로바이더/모델 선택 (사용자별로 기억됨) + 개인 API 키 (Fernet 암호화).
+    # 키를 등록하지 않으면 서버 기본 env 키로 폴백한다 (services/llm_service.py 참고).
+    # OLLAMA는 로컬/사내망에 떠 있는 자기 서버를 가리키는 base_url만 필요 (키 없음, 암호화 불필요).
+    llm_provider = Column(String, default="GEMINI")       # GEMINI, ANTHROPIC, OPENAI, OLLAMA
+    llm_model = Column(String, nullable=True)
+    anthropic_api_key_encrypted = Column(String, nullable=True)
+    openai_api_key_encrypted = Column(String, nullable=True)
+    gemini_api_key_encrypted = Column(String, nullable=True)
+    ollama_base_url = Column(String, nullable=True)
+
     # 자동 리밸런싱 설정
     rebalance_mode = Column(String, default="OFF")              # OFF, NOTIFY_ONLY, AUTO
     rebalance_scope = Column(String, default="TOSS_ONLY")        # TOSS_ONLY(=증권사 연동 자산 전체, 토스+메리츠), ALL_ASSETS
