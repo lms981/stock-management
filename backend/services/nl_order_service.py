@@ -34,6 +34,36 @@ SYSTEM_INSTRUCTION = (
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
+# 수량/가격처럼 "그냥 숫자 하나 찾으면 되는" 필드는 작은 로컬 LLM에게 전부 맡기면 자주 틀린다
+# (실제로 Ollama 소형 모델에서 "카카오 5주", "애플 3주"처럼 수량이 문장에 명시돼 있는데도 quantity를
+# null로 내놓는 사례가 확인됨). LLM이 못 찾은 경우에 한해 정규식으로 한 번 더 찾아서 보정한다.
+_QUANTITY_RE = re.compile(r"(\d+(?:\.\d+)?)\s*주")
+_PRICE_KRW_RE = re.compile(r"(\d[\d,]*)\s*원")
+_PRICE_USD_RE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:달러|USD)", re.IGNORECASE)
+
+
+def _extract_quantity_fallback(text: str) -> Optional[float]:
+    m = _QUANTITY_RE.search(text)
+    if not m:
+        return None
+    try:
+        return float(m.group(1))
+    except ValueError:
+        return None
+
+
+def _extract_price_fallback(text: str, market: str) -> Optional[float]:
+    m = (_PRICE_USD_RE if market == "US" else _PRICE_KRW_RE).search(text)
+    if not m:
+        return None
+    raw = next((g for g in m.groups() if g), None)
+    if not raw:
+        return None
+    try:
+        return float(raw.replace(",", ""))
+    except ValueError:
+        return None
+
 
 def _parse_json_response(text: str) -> Dict[str, Any]:
     cleaned = _CODE_FENCE_RE.sub("", text.strip()).strip()
@@ -70,6 +100,18 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
     price = parsed.get("price")
     ambiguous = bool(parsed.get("ambiguous"))
     notes = parsed.get("notes") if isinstance(parsed.get("notes"), str) else None
+
+    provisional_market = str(parsed.get("market") or "KR").upper()
+    if not isinstance(quantity, (int, float)):
+        fallback_quantity = _extract_quantity_fallback(text)
+        if fallback_quantity is not None:
+            quantity = fallback_quantity
+            ambiguous = False
+            notes = None
+    if order_type == "LIMIT" and not isinstance(price, (int, float)):
+        fallback_price = _extract_price_fallback(text, provisional_market)
+        if fallback_price is not None:
+            price = fallback_price
 
     # 심볼이 실제로 존재하는지 토스의 "심볼로 종목 조회"로 검증한다 (LLM이 틀린 티커를 지어낼 수 있어서,
     # 추정값이 아니라 실제 조회된 이름/통화/현재가를 사람이 눈으로 보고 확인하게 한다).
