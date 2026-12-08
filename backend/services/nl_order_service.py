@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 from fastapi import HTTPException
 import models, schemas
 import toss_client
-from services import auth_service, llm_service
+from services import auth_service, llm_service, market_data_service
 
 SYSTEM_INSTRUCTION = (
     "너는 주식 주문 문장을 구조화된 JSON으로 바꾸는 파서야. 아래 사용자 메시지 안의 문장 '하나만' 분석해서 "
@@ -65,6 +65,39 @@ def _extract_price_fallback(text: str, market: str) -> Optional[float]:
         return None
 
 
+# 종목"명"(예: 카카오) -> 코드 매핑은 사람이 유지보수해야 하는 데이터라 일부러 안 한다(LLM 추측에 맡김).
+# 대신 사용자가 코드/티커를 문장에 "직접 숫자/영문으로" 썼는데 LLM이 그걸 옮겨적다 틀리는 경우(오탈자,
+# 자릿수 누락 등)는 그냥 원문에서 그대로 다시 찾아오면 되므로, 그 경우만 정규식으로 보정한다.
+_KR_CODE_RE = re.compile(r"\b\d{6}\b")
+_US_TICKER_RE = re.compile(r"\b[A-Z]{1,5}\b")
+_TICKER_STOPWORDS = {"BUY", "SELL", "MARKET", "LIMIT", "KRW", "USD", "NASDAQ", "NYSE", "AMEX", "TOSS", "AI"}
+
+
+def _extract_symbol_fallback(text: str) -> Optional[str]:
+    m = _KR_CODE_RE.search(text)
+    if m:
+        return m.group(0)
+    for m in _US_TICKER_RE.finditer(text.upper()):
+        word = m.group(0)
+        if word not in _TICKER_STOPWORDS:
+            return word
+    return None
+
+
+# 회사 "이름"만 주어졌을 때(코드/티커가 아니라)는 LLM의 기억보다 FMP 종목 검색이 훨씬 믿을 만하다 -
+# 작은 로컬 모델은 "카카오"의 종목코드(035720)를 그냥 지어내지만, "카카오"를 영문명(Kakao)으로
+# 바꾸는 건 훨씬 쉬워한다. 그 영문명으로 실제 검색을 해서 진짜 코드를 가져온다(이름→코드를 외워서
+# 하드코딩해두는 대신, 매번 실제 데이터에서 찾아오는 쪽을 택함).
+def _pick_fmp_match(results: list, market: str) -> Optional[str]:
+    for r in results:
+        symbol = str(r.get("symbol") or "")
+        if market == "KR" and r.get("currency") == "KRW" and r.get("exchange") in ("KSC", "KOE"):
+            return symbol.split(".")[0]
+        if market == "US" and r.get("currency") == "USD" and r.get("exchange") in ("NASDAQ", "NYSE", "AMEX"):
+            return symbol
+    return None
+
+
 def _parse_json_response(text: str) -> Dict[str, Any]:
     cleaned = _CODE_FENCE_RE.sub("", text.strip()).strip()
     try:
@@ -86,7 +119,24 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
     raw = await llm_service.call_llm(user, provider, model, SYSTEM_INSTRUCTION, text, json_mode=True)
     parsed = _parse_json_response(raw)
 
+    provisional_market = str(parsed.get("market") or "KR").upper()
+    if provisional_market not in ("KR", "US"):
+        provisional_market = "KR"
+
     symbol = str(parsed.get("symbol") or "").strip().upper()
+    # 사용자가 코드/티커를 문장에 직접 썼으면(회사 이름이 아니라), LLM이 옮겨적다 틀릴 수 있으니
+    # 원문에서 그대로 다시 찾은 값을 가장 우선한다.
+    symbol_from_text = _extract_symbol_fallback(text)
+    if symbol_from_text:
+        symbol = symbol_from_text
+    else:
+        # 회사 이름만 있는 경우 - LLM이 번역한 영문명으로 실제 검색해서 더 믿을 만한 코드를 찾는다.
+        company_name_guess = parsed.get("companyNameGuess")
+        if isinstance(company_name_guess, str) and company_name_guess.strip():
+            fmp_results = await market_data_service.search_symbol_by_name(company_name_guess.strip())
+            fmp_symbol = _pick_fmp_match(fmp_results, provisional_market)
+            if fmp_symbol:
+                symbol = fmp_symbol
     if not symbol:
         raise HTTPException(status_code=502, detail="문장에서 종목을 찾지 못했습니다. 종목명을 더 명확히 적어주세요.")
 
@@ -101,7 +151,6 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
     ambiguous = bool(parsed.get("ambiguous"))
     notes = parsed.get("notes") if isinstance(parsed.get("notes"), str) else None
 
-    provisional_market = str(parsed.get("market") or "KR").upper()
     if not isinstance(quantity, (int, float)):
         fallback_quantity = _extract_quantity_fallback(text)
         if fallback_quantity is not None:

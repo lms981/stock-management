@@ -1,13 +1,23 @@
 # services/market_data_service.py
 import json
 from datetime import date, datetime, timedelta
-from typing import Any, Dict
+from typing import Any, Dict, List
 from sqlalchemy.orm import Session
 import models
 from http_utils import send_request
 from services.classification_service import FMP_API_KEY, FMP_BASE_URL
 
 FMP_CACHE_STALE_HOURS = 24
+
+
+# 회사(영문)명으로 심볼을 찾는다 - 자연어 주문에서 LLM이 지어낼 수 있는 종목코드를 직접 "검색"으로
+# 대신 확인하는 용도 (nl_order_service 참고). 결과의 symbol은 국내 종목이면 "005930.KS"처럼
+# 거래소 접미사가 붙어서 온다(.KS=코스피, .KQ=코스닥) - 호출부에서 접미사를 떼고 써야 한다.
+async def search_symbol_by_name(query: str) -> List[Dict[str, Any]]:
+    if not FMP_API_KEY or not query.strip():
+        return []
+    result = await send_request("GET", f"{FMP_BASE_URL}/search-name", params={"query": query, "apikey": FMP_API_KEY})
+    return result if isinstance(result, list) else []
 
 
 def _premium_reason(result: Any) -> str:
