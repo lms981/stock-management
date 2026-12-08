@@ -8,6 +8,20 @@ def _strip_domestic_prefix(iscd: str) -> str:
     return iscd[1:] if iscd.startswith("A") else iscd
 
 
+# 해외 보유종목 응답의 iscd/ovrs_stck_symb_iscd는 종종 "GPIQ.OQ"처럼 거래소구분코드(mrkt_cls_code)가
+# 접미사로 붙어서 내려온다 (어느 필드가 붙어서 오는지 일관되지 않아 둘 다 방어적으로 벗겨낸다).
+# 토스는 접미사 없는 순수 티커("GPIQ")를 쓰므로, 맞춰주지 않으면 같은 종목이 별도 Asset row로 쪼개진다.
+_OVERSEAS_SUFFIXES = {"OQ", "NY", "AX", "HK", "SH", "SZ", "JP"}
+
+
+def _strip_overseas_suffix(symbol: str) -> str:
+    if "." in symbol:
+        base, _, suffix = symbol.rpartition(".")
+        if suffix.upper() in _OVERSEAS_SUFFIXES:
+            return base
+    return symbol
+
+
 def _domestic_daily_change_rate(item: Dict[str, Any]) -> Optional[float]:
     # 보유종목 응답엔 토스의 dailyProfitLoss.rate처럼 바로 쓸 수 있는 "오늘 등락률" 필드가 없어
     # 전일종가(prdy_last_prc) 대비 전일종가대비(prdy_clpr_vrss)로 근사 계산한다.
@@ -52,7 +66,7 @@ async def sync_meritz_portfolio(manager: Optional[MeritzTokenManager] = None) ->
         if qty <= 0:
             continue
         items.append({
-            "symbol": h.get("ovrs_stck_symb_iscd") or h.get("iscd"),
+            "symbol": _strip_overseas_suffix(h.get("ovrs_stck_symb_iscd") or h.get("iscd") or ""),
             "name": h.get("isnm"),
             "quantity": qty,
             "average_purchase_price": h.get("avrg_unpr"),
