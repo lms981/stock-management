@@ -8,6 +8,7 @@ import {
   getExchangeHistory,
   getUsdKrwRate,
   syncCashFromToss,
+  syncCashFromMeritz,
   updateCashBalance,
   type Currency,
   type ExchangeHistoryEntry,
@@ -50,6 +51,7 @@ const ExchangeManager: React.FC = () => {
   const [cashUsdInput, setCashUsdInput] = useState('');
   const [savingCash, setSavingCash] = useState(false);
   const [syncingCash, setSyncingCash] = useState(false);
+  const [syncingMeritzCash, setSyncingMeritzCash] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
@@ -200,6 +202,19 @@ const ExchangeManager: React.FC = () => {
     }
   };
 
+  const handleSyncMeritzCash = async () => {
+    setError(null);
+    setSyncingMeritzCash(true);
+    try {
+      await syncCashFromMeritz();
+      await fetchAll();
+    } catch (err) {
+      setError(extractErrorMessage(err, '메리츠 현금 동기화에 실패했습니다.'));
+    } finally {
+      setSyncingMeritzCash(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -227,7 +242,7 @@ const ExchangeManager: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-gray-400 dark:text-gray-500">토스 잔액</p>
@@ -251,6 +266,32 @@ const ExchangeManager: React.FC = () => {
             <span className="text-sm text-gray-500 dark:text-gray-400">USD</span>
             <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
               {balance ? formatByCurrency(balance.toss_usd_balance, 'USD') : '-'}
+            </span>
+          </div>
+        </div>
+        <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs text-gray-400 dark:text-gray-500">메리츠 잔액</p>
+            <button
+              type="button"
+              onClick={handleSyncMeritzCash}
+              disabled={syncingMeritzCash}
+              className="flex items-center gap-1 px-2 py-0.5 bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 rounded-lg text-xs hover:bg-rose-100 dark:hover:bg-rose-900 transition disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={syncingMeritzCash ? 'animate-spin' : ''} />
+              {syncingMeritzCash ? '가져오는 중...' : '메리츠에서 가져오기'}
+            </button>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-gray-500 dark:text-gray-400">KRW</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {balance ? formatByCurrency(balance.meritz_krw_balance, 'KRW') : '-'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between mt-1.5">
+            <span className="text-sm text-gray-500 dark:text-gray-400">USD</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {balance ? formatByCurrency(balance.meritz_usd_balance, 'USD') : '-'}
             </span>
           </div>
         </div>

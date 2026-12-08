@@ -7,6 +7,7 @@ import {
   reduceManualAsset,
   updateManualAsset,
   syncTossPortfolio,
+  syncMeritzPortfolio,
   updateClassification,
   getHoldingGroups,
   createHoldingGroup,
@@ -147,6 +148,7 @@ const AssetManager: React.FC = () => {
   const [cashGroup, setCashGroup] = useState<CashGroupSettings | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [meritzSyncing, setMeritzSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -388,6 +390,22 @@ const AssetManager: React.FC = () => {
     }
   };
 
+  const handleMeritzSync = async () => {
+    setMeritzSyncing(true);
+    setError(null);
+    try {
+      const result = await syncMeritzPortfolio();
+      if (result?.status === 'ERROR') {
+        setError(result.message || '메리츠 동기화에 실패했습니다.');
+      }
+      await fetchAssets();
+    } catch (err) {
+      setError(extractErrorMessage(err, '메리츠 동기화에 실패했습니다.'));
+    } finally {
+      setMeritzSyncing(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -536,6 +554,13 @@ const AssetManager: React.FC = () => {
               className="px-3 py-1 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 rounded-lg text-sm hover:bg-blue-100 dark:hover:bg-blue-900 transition disabled:opacity-50"
             >
               {syncing ? '동기화 중...' : '토스 동기화'}
+            </button>
+            <button
+              onClick={handleMeritzSync}
+              disabled={meritzSyncing}
+              className="px-3 py-1 bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 rounded-lg text-sm hover:bg-rose-100 dark:hover:bg-rose-900 transition disabled:opacity-50"
+            >
+              {meritzSyncing ? '동기화 중...' : '메리츠 동기화'}
             </button>
             <button
               onClick={() => fetchAssets()}
