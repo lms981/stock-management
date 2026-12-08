@@ -82,6 +82,7 @@ def run_startup_migrations():
             "toss_purchase_price": "FLOAT DEFAULT 0.0",
             "meritz_quantity": "FLOAT DEFAULT 0.0",
             "meritz_purchase_price": "FLOAT DEFAULT 0.0",
+            "meritz_exchange_code": "VARCHAR",
         },
         "symbol_classifications": {
             "logo_url": "VARCHAR",

@@ -16,7 +16,11 @@ interface Props {
   lastPrice?: number;
   holding?: { quantity: number; averagePurchasePrice: number };
   allowSell?: boolean;
+  knownExchangeCode?: string | null;
 }
+
+const exchangeFromCode = (code?: string | null): ExchangeValue | null =>
+  EXCHANGES.find(e => e.orderCode === code)?.value ?? null;
 
 const extractErrorMessage = (err: unknown, fallback: string) => {
   if (axios.isAxiosError(err)) {
@@ -82,12 +86,13 @@ const orderStatusLabel = (filled: number, remaining: number) => {
   return { label: '종료', style: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400' };
 };
 
-const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, holding, allowSell = true }) => {
+const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, holding, allowSell = true, knownExchangeCode }) => {
   const overseas = currency === 'USD';
+  const autoExchange = exchangeFromCode(knownExchangeCode);
 
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
   const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('LIMIT');
-  const [exchange, setExchange] = useState<ExchangeValue>('NASDAQ');
+  const [exchange, setExchange] = useState<ExchangeValue>(autoExchange ?? 'NASDAQ');
   const [quantity, setQuantity] = useState('');
   const [price, setPrice] = useState(lastPrice != null ? String(Math.round(lastPrice)) : '');
   const [confirming, setConfirming] = useState(false);
@@ -253,7 +258,9 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
 
       {overseas && (
         <div className="mb-4 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
-          해외주식은 거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.
+          {autoExchange
+            ? '보유 내역 기준으로 거래소를 자동으로 선택했습니다. 다른 거래소에 중복 상장된 종목이면 직접 바꿔주세요.'
+            : '보유 중이 아니라 거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.'}
         </div>
       )}
 

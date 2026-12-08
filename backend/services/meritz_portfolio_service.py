@@ -78,6 +78,8 @@ async def sync_meritz_portfolio(manager: Optional[MeritzTokenManager] = None) ->
             "currency": h.get("crcd") or "USD",
             # 해외 보유종목 응답에는 당일 등락률에 해당하는 필드가 없어 비워둔다 (필요하면 현재가 조회로 보강).
             "daily_change_rate": None,
+            # 상장 거래소 코드 - Trade/My Stocks에서 재매수·매도 시 거래소를 자동으로 맞추는 데 사용.
+            "exchange_code": h.get("ovrs_exch_vndr_idno"),
         })
 
     return {"status": "SUCCESS", "data": items}

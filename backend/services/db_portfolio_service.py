@@ -63,6 +63,7 @@ def _to_summary(
         classificationSource=classification.source if classification else "API",
         groupId=asset.group_id,
         groupName=group_name,
+        meritzExchangeCode=asset.meritz_exchange_code,
     )
 
 
@@ -124,6 +125,8 @@ async def _sync_broker_portfolio(db: Session, user_id: int, broker: str, broker_
         db_asset.last_price = float(item.get("last_price") or 0)
         db_asset.daily_change_rate = item.get("daily_change_rate")
         db_asset.currency = item.get("currency") or db_asset.currency or "KRW"
+        if broker == "MERITZ" and item.get("exchange_code"):
+            db_asset.meritz_exchange_code = item["exchange_code"]
         _recompute_asset_total(db_asset)
 
     # 이번 동기화 응답에 없는, 이 브로커 보유분이 남아있던 기존 종목은 전량 매도된 것이므로 0으로 정리.

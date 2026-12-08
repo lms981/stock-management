@@ -101,6 +101,7 @@ export interface AssetSummary {
   classificationSource: 'API' | 'MANUAL';
   groupId: number | null;
   groupName: string | null;
+  meritzExchangeCode: string | null;
 }
 
 export interface ClassificationUpdateInput {

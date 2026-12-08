@@ -87,6 +87,7 @@ const makeCashAsset = (
   logoUrl: null,
   strategyTags: [],
   classificationSource: 'API',
+  meritzExchangeCode: null,
   groupId,
   groupName,
 });

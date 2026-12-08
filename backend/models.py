@@ -41,6 +41,9 @@ class Asset(Base):
     toss_purchase_price = Column(Float, default=0.0)
     meritz_quantity = Column(Float, default=0.0)
     meritz_purchase_price = Column(Float, default=0.0)
+    # 메리츠 해외주식의 상장 거래소 코드(ovrs_exch_vndr_idno, 예: "0537"=나스닥) - 보유종목 동기화 때
+    # 메리츠가 내려주는 값을 그대로 저장해서, Trade/My Stocks에서 매도/재매수 시 거래소를 자동으로 맞춘다.
+    meritz_exchange_code = Column(String, nullable=True)
 
     last_price = Column(Float, default=0.0)
     daily_change_rate = Column(Float, nullable=True)  # 오늘 등락률(%). 토스/메리츠 동기화 종목만 값이 있음 (수동 자산은 null)

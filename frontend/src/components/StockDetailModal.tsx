@@ -54,6 +54,7 @@ const StockDetailModal: React.FC<Props> = ({ asset, onClose }) => {
             currency={asset.currency}
             lastPrice={asset.lastPrice}
             holding={holding}
+            knownExchangeCode={asset.meritzExchangeCode}
           />
         )}
       </div>

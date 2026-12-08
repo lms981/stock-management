@@ -70,6 +70,7 @@ class AssetSummaryResponse(BaseModel):
     classificationSource: str = "API"    # API, MANUAL
     groupId: Optional[int] = None        # 사용자 정의 그룹 (없으면 미분류)
     groupName: Optional[str] = None
+    meritzExchangeCode: Optional[str] = None  # 메리츠 해외주식 상장거래소 코드 (예: "0537"=나스닥), 보유 중일 때만
 
     class Config:
         from_attributes = True
