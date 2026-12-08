@@ -10,6 +10,7 @@ import {
   type RankingDuration,
 } from '../api';
 import StockTradePanel from './StockTradePanel';
+import MeritzTradePanel from './MeritzTradePanel';
 
 const extractErrorMessage = (err: unknown, fallback: string) => {
   if (axios.isAxiosError(err)) {
@@ -66,6 +67,7 @@ const TradePage: React.FC = () => {
   const [rankingsError, setRankingsError] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<SelectedStock | null>(null);
+  const [broker, setBroker] = useState<'TOSS' | 'MERITZ'>('TOSS');
 
   const noRealtimeDuration = rankingType === 'TOP_GAINERS' || rankingType === 'TOP_LOSERS';
   useEffect(() => {
@@ -261,19 +263,46 @@ const TradePage: React.FC = () => {
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-lg p-6">
-            <div className="flex justify-end mb-2">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBroker('TOSS')}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition ${broker === 'TOSS' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  토스
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBroker('MERITZ')}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition ${broker === 'MERITZ' ? 'bg-rose-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  메리츠
+                </button>
+              </div>
               <button onClick={() => setSelected(null)} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300">
                 <X size={20} />
               </button>
             </div>
-            <StockTradePanel
-              key={selected.symbol}
-              symbol={selected.symbol}
-              name={selected.name}
-              currency={selected.currency}
-              lastPrice={selected.lastPrice != null ? Number(selected.lastPrice) : undefined}
-              allowSell={false}
-            />
+            {broker === 'TOSS' ? (
+              <StockTradePanel
+                key={selected.symbol}
+                symbol={selected.symbol}
+                name={selected.name}
+                currency={selected.currency}
+                lastPrice={selected.lastPrice != null ? Number(selected.lastPrice) : undefined}
+                allowSell={false}
+              />
+            ) : (
+              <MeritzTradePanel
+                key={selected.symbol}
+                symbol={selected.symbol}
+                name={selected.name}
+                currency={selected.currency}
+                lastPrice={selected.lastPrice != null ? Number(selected.lastPrice) : undefined}
+                allowSell={false}
+              />
+            )}
           </div>
         </div>
       )}

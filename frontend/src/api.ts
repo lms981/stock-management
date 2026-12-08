@@ -381,6 +381,32 @@ export const getMeritzOrderbook = (symbol: string, overseas = false, mrktClsCode
     })
     .then(res => res.data);
 
+export const getMeritzSellableQuantity = (symbol: string, signal?: AbortSignal) =>
+  axios
+    .get<{ symbol: string; sellableQuantity: number }>(`${API_BASE}/meritz/sellable-quantity/${encodeURIComponent(symbol)}`, { signal })
+    .then(res => res.data);
+
+// ⚠️ 실제 메리츠 계좌에 매수/매도가 나가는 민감한 API. payload는 메리츠 API 필드명을 그대로 받음
+// (국내: iscd/oder_unpr/odqt/oder_cls_code/oder_cond_cls_code/orgl_oder_no/whol_rctf_cncl_yn/exch_kind_code,
+//  해외: ovrs_stck_symb_iscd/ovrs_exch_vndr_idno/oder_cls_code/oder_cond_cls_code/odqt/ovrs_stck_oder_prc).
+export const placeMeritzOrder = (side: 'BUY' | 'SELL', overseas: boolean, payload: Record<string, unknown>) =>
+  axios
+    .post<Record<string, unknown>>(`${API_BASE}/meritz/orders`, payload, { params: { side, overseas } })
+    .then(res => res.data);
+
+export const cancelMeritzOrder = (overseas: boolean, payload: Record<string, unknown>) =>
+  axios
+    .post<Record<string, unknown>>(`${API_BASE}/meritz/orders/cancel`, payload, { params: { overseas } })
+    .then(res => res.data);
+
+export const getMeritzOrders = (oderDate?: string, symbol?: string, signal?: AbortSignal) =>
+  axios
+    .get<Record<string, unknown>[]>(`${API_BASE}/meritz/orders`, { params: { oder_date: oderDate, symbol }, signal })
+    .then(res => res.data);
+
+export const getMeritzOverseasOrdersToday = (signal?: AbortSignal) =>
+  axios.get<Record<string, unknown>[]>(`${API_BASE}/meritz/orders/overseas-today`, { signal }).then(res => res.data);
+
 // My Stocks 현금(KRW/USD)의 보유 자산 그룹 배정 - 현금은 실제 Asset row가 아니라 통화별로 그룹을 저장/조회
 export interface CashGroupSettings {
   krwGroupId: number | null;

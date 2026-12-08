@@ -1,0 +1,432 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { AlertTriangle } from 'lucide-react';
+import {
+  placeMeritzOrder,
+  cancelMeritzOrder,
+  getMeritzOrders,
+  getMeritzOverseasOrdersToday,
+  getMeritzSellableQuantity,
+} from '../api';
+
+interface Props {
+  symbol: string;
+  name: string;
+  currency: string;
+  lastPrice?: number;
+  allowSell?: boolean;
+}
+
+const extractErrorMessage = (err: unknown, fallback: string) => {
+  if (axios.isAxiosError(err)) {
+    const detail = err.response?.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  }
+  return fallback;
+};
+
+const inputClass =
+  'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
+
+// backend/meritz_client.py의 코드와 동일하게 맞춰야 함
+const EXCHANGES = [
+  { value: 'NASDAQ', label: '나스닥', orderCode: '0537' },
+  { value: 'NYSE', label: '뉴욕', orderCode: '0321' },
+  { value: 'AMEX', label: '아멕스', orderCode: '0066' },
+] as const;
+
+type ExchangeValue = (typeof EXCHANGES)[number]['value'];
+
+type MeritzOrderRow = Record<string, unknown>;
+
+const todayYmd = () => {
+  const d = new Date();
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// 국내/해외 응답 필드명이 달라서, 화면에 필요한 값만 공통 모양으로 뽑아낸다.
+const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
+  const num = (v: unknown) => (v == null ? 0 : Number(v));
+  if (overseas) {
+    return {
+      orderNo: String(row.oder_no ?? ''),
+      side: row.seln_byov_clcd === '1' ? 'SELL' : 'BUY',
+      quantity: num(row.odqt),
+      filled: num(row.cntg_qty),
+      remaining: num(row.ncnt_qty),
+      price: num(row.ovrs_stck_oder_prc),
+      orderDate: String(row.oder_date ?? todayYmd()),
+      orderTypeCode: String(row.aspr_type_code ?? ''), // "1"=시장가 "2"=지정가 (해외 전용 코드, 국내와 다름)
+      raw: row,
+    };
+  }
+  return {
+    orderNo: String(row.oder_no ?? ''),
+    side: row.deal_cls_code === '1' ? 'SELL' : 'BUY',
+    quantity: num(row.odqt),
+    filled: num(row.total_cntg_qty),
+    remaining: num(row.ncnt_qty ?? row.oder_able_qty),
+    price: num(row.oder_unpr),
+    orderDate: todayYmd(),
+    orderTypeCode: String(row.oder_cls_code ?? ''), // "01"=지정가 "05"=시장가
+    raw: row,
+  };
+};
+
+const orderStatusLabel = (filled: number, remaining: number) => {
+  if (remaining <= 0 && filled > 0) return { label: '체결완료', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
+  if (filled > 0 && remaining > 0) return { label: '부분체결', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
+  if (remaining > 0) return { label: '체결대기', style: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400' };
+  return { label: '종료', style: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400' };
+};
+
+const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, allowSell = true }) => {
+  const overseas = currency === 'USD';
+
+  const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
+  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('LIMIT');
+  const [exchange, setExchange] = useState<ExchangeValue>('NASDAQ');
+  const [quantity, setQuantity] = useState('');
+  const [price, setPrice] = useState(lastPrice != null ? String(Math.round(lastPrice)) : '');
+  const [confirming, setConfirming] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [orderResult, setOrderResult] = useState<{ orderNo: string } | null>(null);
+
+  const [sellableQuantity, setSellableQuantity] = useState<number | null>(null);
+  const [orders, setOrders] = useState<MeritzOrderRow[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (orderType === 'MARKET') setPrice('');
+  }, [orderType]);
+
+  const fetchOrders = () => {
+    setOrdersLoading(true);
+    setOrdersError(null);
+    const req = overseas ? getMeritzOverseasOrdersToday() : getMeritzOrders(todayYmd(), symbol);
+    req
+      .then(rows => setOrders(overseas ? rows.filter(r => r.ovrs_stck_symb_iscd === symbol || r.iscd === symbol) : rows))
+      .catch(err => setOrdersError(extractErrorMessage(err, '주문 내역을 불러오지 못했습니다.')))
+      .finally(() => setOrdersLoading(false));
+  };
+
+  useEffect(() => {
+    fetchOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, overseas]);
+
+  useEffect(() => {
+    if (!allowSell || side !== 'SELL') return;
+    const controller = new AbortController();
+    getMeritzSellableQuantity(symbol, controller.signal)
+      .then(res => setSellableQuantity(res.sellableQuantity))
+      .catch(err => {
+        if (axios.isCancel(err)) return;
+        setSellableQuantity(null);
+      });
+    return () => controller.abort();
+  }, [allowSell, side, symbol]);
+
+  const orderSummary = useMemo(() => {
+    const parts: string[] = [
+      symbol,
+      side === 'BUY' ? '매수' : '매도',
+      orderType === 'LIMIT' ? '지정가' : '시장가',
+      `${quantity || '?'}주`,
+    ];
+    if (overseas) parts.push(`(${EXCHANGES.find(e => e.value === exchange)?.label})`);
+    if (orderType === 'LIMIT') parts.push(`@ ${price || '?'}`);
+    return parts.join(' ');
+  }, [symbol, side, orderType, quantity, overseas, exchange, price]);
+
+  const handleRequestConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    setOrderError(null);
+    if (!quantity || !/^\d+$/.test(quantity) || Number(quantity) <= 0) {
+      setOrderError('메리츠는 정수 주수만 주문할 수 있습니다 (소수점 불가).');
+      return;
+    }
+    if (orderType === 'LIMIT' && (!price || Number(price) <= 0)) {
+      setOrderError('지정가 주문은 가격을 입력해주세요.');
+      return;
+    }
+    if (side === 'SELL' && sellableQuantity != null && Number(quantity) > sellableQuantity) {
+      setOrderError(`최대 ${sellableQuantity.toLocaleString()}주까지만 매도할 수 있습니다.`);
+      return;
+    }
+    setConfirming(true);
+  };
+
+  const handleSubmitOrder = async () => {
+    setSubmitting(true);
+    setOrderError(null);
+    try {
+      const oderClsCode = orderType === 'MARKET' ? '05' : '01';
+      let result: Record<string, unknown>;
+      if (overseas) {
+        const exch = EXCHANGES.find(e => e.value === exchange)!;
+        result = await placeMeritzOrder(side, true, {
+          ovrs_stck_symb_iscd: symbol,
+          ovrs_exch_vndr_idno: exch.orderCode,
+          oder_cls_code: oderClsCode,
+          oder_cond_cls_code: '0',
+          odqt: quantity,
+          ovrs_stck_oder_prc: orderType === 'MARKET' ? '0' : price,
+        });
+      } else {
+        result = await placeMeritzOrder(side, false, {
+          iscd: `A${symbol}`,
+          oder_unpr: orderType === 'MARKET' ? '0' : price,
+          odqt: quantity,
+          oder_cls_code: oderClsCode,
+          oder_cond_cls_code: '0',
+          orgl_oder_no: 0,
+          whol_rctf_cncl_yn: 'N',
+          exch_kind_code: '01',
+        });
+      }
+      setOrderResult({ orderNo: String(result.oder_no ?? '') });
+      setConfirming(false);
+      fetchOrders();
+    } catch (err) {
+      setOrderError(extractErrorMessage(err, '주문 생성에 실패했습니다.'));
+      setConfirming(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelOrder = async (row: MeritzOrderRow) => {
+    const n = normalizeOrder(row, overseas);
+    setCancelingId(n.orderNo);
+    setOrdersError(null);
+    try {
+      if (overseas) {
+        await cancelMeritzOrder(true, {
+          oder_date: n.orderDate,
+          orgl_oder_no: Number(n.orderNo),
+          oder_cls_code: n.orderTypeCode || '01',
+          odqt: String(n.remaining || n.quantity),
+        });
+      } else {
+        await cancelMeritzOrder(false, {
+          iscd: `A${symbol}`,
+          orgl_oder_no: Number(n.orderNo),
+          whol_rctf_cncl_yn: 'Y',
+          exch_kind_code: '01',
+        });
+      }
+      fetchOrders();
+    } catch (err) {
+      setOrdersError(extractErrorMessage(err, '주문 취소에 실패했습니다.'));
+    } finally {
+      setCancelingId(null);
+    }
+  };
+
+  const normalizedOrders = orders.map(r => normalizeOrder(r, overseas));
+
+  return (
+    <div>
+      <div className="mb-4">
+        <h4 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+          {name} <span className="text-gray-400 dark:text-gray-500">({symbol})</span>
+          <span className="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 align-middle">
+            메리츠
+          </span>
+        </h4>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+          {lastPrice != null ? `현재가 ${lastPrice.toLocaleString()} ${currency}` : ''}
+        </p>
+      </div>
+
+      <div className="flex items-center gap-2 mb-4 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
+        <AlertTriangle size={14} className="shrink-0" />
+        <span>이 주문은 실제 메리츠 계좌에 체결됩니다. 메리츠는 정수 주수만 가능하고(소수점 매수 불가), 조건주문(예약)은 지원하지 않습니다.</span>
+      </div>
+
+      {overseas && (
+        <div className="mb-4 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
+          해외주식은 거래소를 자동으로 알 수 없어 직접 선택해야 합니다. 틀린 거래소를 고르면 주문이 거부되거나 다른 종목으로 체결될 수 있으니 꼭 확인하세요.
+        </div>
+      )}
+
+      {orderResult ? (
+        <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
+          주문이 접수되었습니다. (주문번호: {orderResult.orderNo})
+        </div>
+      ) : (
+        <form onSubmit={handleRequestConfirm} className="space-y-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            {allowSell && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSide('BUY')}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${side === 'BUY' ? 'bg-red-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  매수
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSide('SELL')}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${side === 'SELL' ? 'bg-blue-600 text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+                >
+                  매도
+                </button>
+                <span className="mx-2 text-gray-200 dark:text-gray-700">|</span>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setOrderType('LIMIT')}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${orderType === 'LIMIT' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+            >
+              지정가
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderType('MARKET')}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${orderType === 'MARKET' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}
+            >
+              시장가
+            </button>
+          </div>
+
+          {overseas && (
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">거래소</label>
+              <select value={exchange} onChange={e => setExchange(e.target.value as ExchangeValue)} className={inputClass}>
+                {EXCHANGES.map(e => (
+                  <option key={e.value} value={e.value}>{e.label}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">수량 (정수주)</label>
+              <input
+                value={quantity}
+                onChange={e => setQuantity(e.target.value.replace(/[^\d]/g, ''))}
+                placeholder="10"
+                className={inputClass}
+              />
+              {side === 'SELL' && sellableQuantity != null && (
+                <button
+                  type="button"
+                  onClick={() => setQuantity(String(Math.floor(sellableQuantity)))}
+                  className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                >
+                  최대 {Math.floor(sellableQuantity).toLocaleString()}주 매도 가능
+                </button>
+              )}
+            </div>
+            {orderType === 'LIMIT' && (
+              <div>
+                <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">가격</label>
+                <input value={price} onChange={e => setPrice(e.target.value)} placeholder={lastPrice != null ? String(lastPrice) : ''} className={inputClass} />
+              </div>
+            )}
+          </div>
+
+          {orderError && <p className="text-xs text-red-600 dark:text-red-400">{orderError}</p>}
+
+          {!confirming ? (
+            <button
+              type="submit"
+              className={`w-full px-4 py-2 rounded-lg text-sm font-medium text-white transition ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+            >
+              {side === 'BUY' ? '매수' : '매도'} 주문 검토
+            </button>
+          ) : (
+            <div className="p-3 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2">
+              <p className="text-sm text-gray-700 dark:text-gray-300">
+                다음 주문을 실행할까요? <span className="font-semibold text-gray-900 dark:text-gray-100">{orderSummary}</span>
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleSubmitOrder}
+                  disabled={submitting}
+                  className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium text-white transition disabled:opacity-50 ${side === 'BUY' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                >
+                  {submitting ? '주문 실행 중...' : '실행 확인'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirming(false)}
+                  className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
+      )}
+
+      <div className="border-t border-gray-100 dark:border-gray-800 pt-5 mt-5">
+        <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">오늘 주문 내역</h5>
+
+        {ordersLoading && <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>}
+        {ordersError && <div className="p-3 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-xs">{ordersError}</div>}
+        {!ordersLoading && !ordersError && normalizedOrders.length === 0 && (
+          <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">오늘 {symbol} 주문 내역이 없습니다.</div>
+        )}
+        {!ordersLoading && !ordersError && normalizedOrders.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-gray-600 dark:text-gray-300">
+              <thead className="text-[11px] text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
+                <tr>
+                  <th className="px-2 py-2">방향</th>
+                  <th className="px-2 py-2">수량</th>
+                  <th className="px-2 py-2">가격</th>
+                  <th className="px-2 py-2">체결/미체결</th>
+                  <th className="px-2 py-2">상태</th>
+                  <th className="px-2 py-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {normalizedOrders.map(o => {
+                  const status = orderStatusLabel(o.filled, o.remaining);
+                  return (
+                    <tr key={o.orderNo} className="border-b border-gray-50 dark:border-gray-800/60">
+                      <td className={`px-2 py-2 font-medium ${o.side === 'BUY' ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                        {o.side === 'BUY' ? '매수' : '매도'}
+                      </td>
+                      <td className="px-2 py-2">{o.quantity}주</td>
+                      <td className="px-2 py-2">{o.price > 0 ? o.price.toLocaleString() : '시장가'}</td>
+                      <td className="px-2 py-2">{o.filled}/{o.quantity}</td>
+                      <td className="px-2 py-2">
+                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${status.style}`}>{status.label}</span>
+                      </td>
+                      <td className="px-2 py-2 text-right">
+                        {o.remaining > 0 && (
+                          <button
+                            onClick={() => handleCancelOrder(o.raw)}
+                            disabled={cancelingId === o.orderNo}
+                            className="px-2 py-0.5 bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 rounded text-[11px] font-medium hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-600 dark:hover:text-red-400 transition disabled:opacity-50"
+                          >
+                            {cancelingId === o.orderNo ? '취소 중...' : '주문 취소'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default MeritzTradePanel;
