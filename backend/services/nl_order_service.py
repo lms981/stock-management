@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 from fastapi import HTTPException
 import models, schemas
 import toss_client
+import meritz_client
 from services import auth_service, llm_service, market_data_service
 
 SYSTEM_INSTRUCTION = (
@@ -151,20 +152,20 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
     side = _one_of(parsed.get("side"), ("BUY", "SELL"), "BUY")
     broker = _one_of(parsed.get("broker"), ("TOSS", "MERITZ"), "TOSS")
     order_type = _one_of(parsed.get("orderType"), ("LIMIT", "MARKET"), "MARKET")
-    exchange = parsed.get("exchange")
-    exchange = exchange if exchange in ("NASDAQ", "NYSE", "AMEX") else None
 
     quantity = parsed.get("quantity")
     price = parsed.get("price")
-    ambiguous = bool(parsed.get("ambiguous"))
-    notes = parsed.get("notes") if isinstance(parsed.get("notes"), str) else None
+    # 수량/가격/거래소는 각자 독립적으로 애매할 수 있어서, 사유를 하나씩 모아둔다("ambiguous=False;
+    # notes=None"으로 한쪽을 고쳤다고 다른 쪽 사유까지 같이 지워버리면 안 됨). LLM이 자체적으로
+    # 매긴 ambiguous/notes는 안 믿는다 - 아래 수량/가격/거래소 각각을 직접 검증해서 issues를 채운다.
+    issues = []
 
     if not isinstance(quantity, (int, float)):
         fallback_quantity = _extract_quantity_fallback(text)
         if fallback_quantity is not None:
             quantity = fallback_quantity
-            ambiguous = False
-            notes = None
+        else:
+            issues.append("수량을 확인하지 못했습니다. 직접 입력해주세요.")
 
     price_from_text = _extract_price_fallback(text, provisional_market)
     if _MARKET_KEYWORD_RE.search(text):
@@ -177,8 +178,31 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
     if order_type == "LIMIT":
         if not isinstance(price, (int, float)) and price_from_text is not None:
             price = price_from_text
+        if not isinstance(price, (int, float)):
+            issues.append("지정가를 확인하지 못했습니다. 직접 입력해주세요.")
     else:
         price = None  # 시장가는 가격이 없다 (LLM이 헷갈려서 값을 넣었어도 무시)
+
+    # exchange는 "해외 종목 + 메리츠" 조합에서만 의미가 있고, 틀리면 다른 종목으로 체결될 수 있는
+    # 위험한 값이라(MeritzTradePanel의 기존 경고 참고) LLM 추측을 쓰지 않는다. 메리츠 API로 실제
+    # 어느 거래소에 가격이 잡히는지 조회해서, 한 곳에서만 잡히면 그걸 쓰고 아니면(0곳 또는 중복상장)
+    # 사유를 남겨서 빠른 확인 팝업 대신 직접 거래소를 고르는 화면으로 보낸다.
+    exchange = None
+    if broker == "MERITZ" and provisional_market == "US":
+        try:
+            manager = auth_service.get_user_meritz_manager(user)
+            matches = await meritz_client.detect_overseas_exchange(symbol, manager=manager)
+        except HTTPException:
+            matches = []
+        if len(matches) == 1:
+            exchange = matches[0]
+        elif len(matches) > 1:
+            issues.append("여러 거래소에 중복 상장되어 있어 자동으로 거래소를 정하지 못했습니다. 직접 선택해주세요.")
+        else:
+            issues.append("거래소를 자동으로 확인하지 못했습니다. 직접 선택해주세요.")
+
+    ambiguous = bool(issues)
+    notes = " / ".join(issues) if issues else None
 
     # 심볼이 실제로 존재하는지 토스의 "심볼로 종목 조회"로 검증한다 (LLM이 틀린 티커를 지어낼 수 있어서,
     # 추정값이 아니라 실제 조회된 이름/통화/현재가를 사람이 눈으로 보고 확인하게 한다).

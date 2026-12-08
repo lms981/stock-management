@@ -345,6 +345,31 @@ async def get_overseas_prices(
     )
 
 
+# 해외종목 상장 거래소 자동 감지 - 전용 검색 API가 없어서, 틀린 거래소로 조회하면 오류 없이 가격이
+# 0으로 오는 특성(공통 규격 문서 "거래소 코드 혼용" 참고)을 이용해 나스닥/뉴욕/아멕스를 동시에 조회해본다.
+# routers/meritz.py의 /detect-exchange 엔드포인트와 nl_order_service(자연어 주문의 exchange 결정)가
+# 공유해서 쓴다 - 둘 다 "LLM/사용자 입력의 거래소 추측"보다 이 실측값을 신뢰해야 한다.
+_DETECT_EXCHANGE_CODES = {"NASDAQ": "OQ", "NYSE": "NY", "AMEX": "AX"}
+
+
+async def detect_overseas_exchange(symbol: str, manager: Optional[MeritzTokenManager] = None) -> list:
+    names = list(_DETECT_EXCHANGE_CODES.keys())
+    results = await asyncio.gather(
+        *(get_overseas_prices(symbol, mrkt_cls_code=code, manager=manager) for code in _DETECT_EXCHANGE_CODES.values())
+    )
+    matches = []
+    for name, result in zip(names, results):
+        if is_error(result):
+            continue
+        data = result.get("data") or {}
+        try:
+            if float(data.get("prpr") or 0) > 0:
+                matches.append(name)
+        except (TypeError, ValueError):
+            continue
+    return matches
+
+
 async def get_overseas_candles(
     symbol: str, mrkt_cls_code: str = "OQ", dely_rltm_cls_code: str = "1", manager: Optional[MeritzTokenManager] = None
 ) -> Dict[str, Any]:

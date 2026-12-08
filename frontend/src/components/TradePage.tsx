@@ -63,10 +63,15 @@ type OrderPrefill = {
   exchange?: 'NASDAQ' | 'NYSE' | 'AMEX';
 };
 
-// 수량(+지정가면 가격)까지 다 있어야 빠른 확인 팝업으로 바로 주문할 수 있다. 하나라도 비어 있으면
-// 차트/호가가 있는 기존 주문 화면으로 보내서 직접 채우게 한다.
+// 수량(+지정가면 가격, 메리츠 해외종목이면 거래소)까지 다 있어야 빠른 확인 팝업으로 바로 주문할 수
+// 있다. 하나라도 비어 있으면 차트/호가가 있는 기존 주문 화면으로 보내서 직접 채우게 한다 - 특히
+// 거래소는 틀리면 다른 종목으로 체결될 수 있어서 자동으로 확인 안 됐으면 절대 그냥 진행하면 안 된다.
 const isNlDraftComplete = (draft: NaturalLanguageOrderDraft) =>
-  draft.symbolVerified && draft.quantity != null && draft.quantity > 0 && (draft.orderType === 'MARKET' || (draft.price != null && draft.price > 0));
+  draft.symbolVerified &&
+  draft.quantity != null &&
+  draft.quantity > 0 &&
+  (draft.orderType === 'MARKET' || (draft.price != null && draft.price > 0)) &&
+  (draft.broker !== 'MERITZ' || draft.market !== 'US' || draft.exchange != null);
 
 const TradePage: React.FC = () => {
   // 심볼 조회

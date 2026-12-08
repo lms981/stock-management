@@ -1,5 +1,4 @@
 # backend/routers/meritz.py
-import asyncio
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -125,28 +124,12 @@ def read_sellable_quantity(
     return {"symbol": symbol, "sellableQuantity": (asset.meritz_quantity or 0.0) if asset else 0.0}
 
 
-# 해외종목 상장 거래소 자동 감지 - 전용 검색 API가 없어서, 틀린 거래소로 조회하면 오류 없이 가격이
-# 0으로 오는 특성(공통 규격 문서 "거래소 코드 혼용" 참고)을 이용해 나스닥/뉴욕/아멕스를 동시에 조회해본다.
-_EXCHANGE_QUOTE_CODES = {"NASDAQ": "OQ", "NYSE": "NY", "AMEX": "AX"}
-
-
+# 해외종목 상장 거래소 자동 감지 - 실제 감지 로직은 meritz_client.detect_overseas_exchange 참고
+# (nl_order_service의 자연어 주문도 이 함수를 그대로 공유해서 씀).
 @router.get("/detect-exchange/{symbol}")
 async def detect_exchange(symbol: str, current_user: models.User = Depends(auth_service.get_current_user)):
     manager = auth_service.get_user_meritz_manager(current_user)
-    names = list(_EXCHANGE_QUOTE_CODES.keys())
-    results = await asyncio.gather(
-        *(meritz_client.get_overseas_prices(symbol, mrkt_cls_code=code, manager=manager) for code in _EXCHANGE_QUOTE_CODES.values())
-    )
-    matches = []
-    for name, result in zip(names, results):
-        if meritz_client.is_error(result):
-            continue
-        data = result.get("data") or {}
-        try:
-            if float(data.get("prpr") or 0) > 0:
-                matches.append(name)
-        except (TypeError, ValueError):
-            continue
+    matches = await meritz_client.detect_overseas_exchange(symbol, manager=manager)
     return {"matches": matches}
 
 
