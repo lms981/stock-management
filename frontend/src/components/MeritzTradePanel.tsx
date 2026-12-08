@@ -14,6 +14,7 @@ interface Props {
   name: string;
   currency: string;
   lastPrice?: number;
+  holding?: { quantity: number; averagePurchasePrice: number };
   allowSell?: boolean;
 }
 
@@ -81,7 +82,7 @@ const orderStatusLabel = (filled: number, remaining: number) => {
   return { label: '종료', style: 'bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400' };
 };
 
-const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, allowSell = true }) => {
+const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, holding, allowSell = true }) => {
   const overseas = currency === 'USD';
 
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
@@ -240,6 +241,7 @@ const MeritzTradePanel: React.FC<Props> = ({ symbol, name, currency, lastPrice, 
           </span>
         </h4>
         <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+          {holding && `보유 ${holding.quantity.toLocaleString()}주 · 평단가 ${holding.averagePurchasePrice.toLocaleString()} · `}
           {lastPrice != null ? `현재가 ${lastPrice.toLocaleString()} ${currency}` : ''}
         </p>
       </div>
