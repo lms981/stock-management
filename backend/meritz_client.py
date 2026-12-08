@@ -376,9 +376,12 @@ async def get_overseas_minute_candles(
 
 
 async def get_overseas_orderbook(
-    symbol: str, mrkt_cls_code: str = "OQ", dely_rltm_cls_code: str = "1", manager: Optional[MeritzTokenManager] = None
+    symbol: str, mrkt_cls_code: str = "OQ", dely_rltm_cls_code: str = "0", manager: Optional[MeritzTokenManager] = None
 ) -> Dict[str, Any]:
-    """해외주식 호가 조회."""
+    """해외주식 호가 조회. dely_rltm_cls_code 기본값이 다른 해외 API와 달리 "0"(실시간)인 이유:
+    메리츠 문서에 "지연(1)으로 조회하면 미국 종목의 호가·잔량이 모두 0으로 내려온다"고 명시돼 있어서다.
+    이 앱이 지원하는 나스닥/뉴욕/아멕스는 실시간 조회가 허용되는 거래소라 기본값을 바꿔도 안전하다
+    (홍콩/상하이/심천은 지연만 허용되지만 이 앱에서 다루지 않음)."""
     return await _authorized_request(
         manager, "GET", f"{BASE_URL}/market/v1/overseas/orderbook",
         params={"mrkt_div_code": "OV", "mrkt_cls_code": mrkt_cls_code, "iscd": symbol, "dely_rltm_cls_code": dely_rltm_cls_code},
