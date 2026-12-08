@@ -31,7 +31,7 @@ async def read_candles(
         result = await meritz_client.get_overseas_candles(symbol, mrkt_cls_code=mrkt_cls_code, manager=manager)
     else:
         result = await meritz_client.get_candles(symbol, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "캔들 데이터를 가져오지 못했습니다."))
     return result.get("data", [])
 
@@ -49,7 +49,7 @@ async def read_orderbook(
         result = await meritz_client.get_overseas_orderbook(symbol, mrkt_cls_code=mrkt_cls_code, manager=manager)
     else:
         result = await meritz_client.get_orderbook(symbol, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "호가 정보를 가져오지 못했습니다."))
     return result.get("data", {})
 
@@ -67,7 +67,7 @@ async def read_quote(
         result = await meritz_client.get_overseas_prices(symbol, mrkt_cls_code=mrkt_cls_code, manager=manager)
     else:
         result = await meritz_client.get_prices(symbol, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=404, detail=result.get("rsp_msg") or result.get("message", "종목의 현재가를 가져오지 못했습니다."))
 
     data = result.get("data") or {}
@@ -88,7 +88,7 @@ async def read_price_change_ranking(
 ):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.get_price_change_ranking(div_cls_code=div_cls_code, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "랭킹 정보를 가져오지 못했습니다."))
     return result.get("data", [])
 
@@ -101,7 +101,7 @@ async def read_overseas_volume_ranking(
 ):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.get_overseas_volume_ranking(ntnl_code=ntnl_code, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "랭킹 정보를 가져오지 못했습니다."))
     return result.get("data", [])
 
@@ -135,7 +135,7 @@ async def place_order(
         result = await meritz_client.create_overseas_order(side, order_payload, manager=manager)
     else:
         result = await meritz_client.create_order(side, order_payload, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "주문 생성에 실패했습니다."))
     return result.get("data", result)
 
@@ -151,7 +151,7 @@ async def cancel_order_endpoint(
         result = await meritz_client.cancel_overseas_order(order_payload, manager=manager)
     else:
         result = await meritz_client.cancel_order(order_payload, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "주문 취소에 실패했습니다."))
     return result.get("data", result)
 
@@ -165,7 +165,7 @@ async def read_orders(
 ):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.list_orders(oder_date or _today_kst_str(), symbol=symbol, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "주문 내역 조회에 실패했습니다."))
     return result.get("data", [])
 
@@ -175,7 +175,7 @@ async def read_orders(
 async def read_overseas_orders_today(current_user: models.User = Depends(auth_service.get_current_user)):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.list_overseas_orders(manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "주문 내역 조회에 실패했습니다."))
     return result.get("data", [])
 
@@ -189,7 +189,7 @@ async def read_overseas_orders_today(current_user: models.User = Depends(auth_se
 async def read_forex_applied_rate(crcd: str = Query("USD"), current_user: models.User = Depends(auth_service.get_current_user)):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.get_forex_applied_rate(crcd, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "적용환율 조회에 실패했습니다."))
     return result.get("data", {})
 
@@ -202,7 +202,7 @@ async def apply_forex_exchange_endpoint(
 ):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.apply_forex_exchange(exchange_payload, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "환전 신청에 실패했습니다."))
     return result.get("data", result)
 
@@ -215,6 +215,6 @@ async def read_forex_history(
 ):
     manager = auth_service.get_user_meritz_manager(current_user)
     result = await meritz_client.get_forex_history(iqry_sta_date, iqry_fin_date, manager=manager)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "환전 내역 조회에 실패했습니다."))
     return result.get("data", [])

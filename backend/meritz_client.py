@@ -9,18 +9,25 @@ logger = logging.getLogger(__name__)
 
 TOKEN_EXPIRY_MARGIN_SECONDS = 60
 
-# 메리츠 API는 거의 모든 호출에 발신 단말의 MAC 주소를 요구한다. 사용자별 값이 아니라
-# "이 백엔드 서버"의 물리 네트워크 인터페이스 MAC 주소이므로 사용자 자격증명과 달리 전역 설정으로 둔다.
-MERITZ_MAC_ADDRESS = os.getenv("MERITZ_MAC_ADDRESS")
+# 메리츠 API는 거의 모든 호출에 발신 단말의 MAC 주소를 요구한다 (12자리 대문자 16진수, 없으면
+# IGW50024로 거부됨). 사용자별 값이 아니라 "이 백엔드 서버"의 물리 네트워크 인터페이스 MAC 주소이므로
+# 사용자 자격증명과 달리 전역 설정으로 둔다.
+_raw_mac = os.getenv("MERITZ_MAC_ADDRESS")
+MERITZ_MAC_ADDRESS = _raw_mac.upper() if _raw_mac else None
 
 MERITZ_CONCURRENCY_LIMIT = 3
 _meritz_semaphore = asyncio.Semaphore(MERITZ_CONCURRENCY_LIMIT)
+
+# 메리츠는 API 계열마다 성공 rsp_cd가 다르다 (공통 규격 문서 기준).
+# 0000=시세, 0001=주문접수, 5620=예약주문접수, 5762=다음페이지있음(계좌),
+# 5766=조회완료(계좌·주문), 5820/5822=조회자료없음(계좌/입출금) - 전부 "성공"으로 취급해야 한다.
+OK_CODES = {"0000", "0001", "5620", "5762", "5766", "5820", "5822"}
 
 
 # 1. 토큰 발급 및 관리를 전담하는 클래스 (토스의 TossTokenManager와 동일한 패턴)
 class MeritzTokenManager:
     def __init__(self, client_id: Optional[str] = None, client_secret: Optional[str] = None):
-        self.base_url = os.getenv("MERITZ_BASE_URL", "https://openapi.imeritz.com")
+        self.base_url = os.getenv("MERITZ_BASE_URL", "https://openapi.imeritz.com:9443")
         self.client_id = client_id or os.getenv("MERITZ_CLIENT_ID")
         self.client_secret = client_secret or os.getenv("MERITZ_API_KEY")
         self.access_token: Optional[str] = None
@@ -81,24 +88,31 @@ class MeritzTokenManager:
 
 # 전역(.env 기반) 토큰 매니저 싱글톤 - 사용자별 키가 없을 때 fallback으로 사용
 token_manager = MeritzTokenManager()
-BASE_URL = os.getenv("MERITZ_BASE_URL", "https://openapi.imeritz.com")
+BASE_URL = os.getenv("MERITZ_BASE_URL", "https://openapi.imeritz.com:9443")
 
 
 def _manager(manager: Optional[MeritzTokenManager]) -> MeritzTokenManager:
     return manager or token_manager
 
 
-def _is_error(result: Dict[str, Any]) -> bool:
-    """메리츠 API는 HTTP 200이어도 rsp_cd로 성공/실패를 구분한다 ("0001"이 성공)."""
+def is_error(result: Dict[str, Any]) -> bool:
+    """메리츠는 오류를 종류와 무관하게 전부 HTTP 500으로 내려서(공통규격 문서) http_utils가
+    이미 status="ERROR"로 바꿔준 경우가 대부분이지만, 문서가 권장하는 대로 rsp_cd 기준으로도 판정한다.
+    rsp_cd는 API 계열마다 성공 코드가 달라(OK_CODES) "0001"만 성공으로 보면 계좌/보유종목 조회가
+    전부 오탐 처리된다."""
     if result.get("status") == "ERROR":
         return True
     rsp_cd = result.get("rsp_cd")
-    return rsp_cd is not None and rsp_cd != "0001"
+    return bool(rsp_cd) and rsp_cd not in OK_CODES
 
 
 def _is_auth_error(result: Dict[str, Any]) -> bool:
-    # 토큰 만료/무효 시 HTTP 401로 내려오는 것으로 보임 (토스처럼 바디의 "invalid-token" 메시지가 아님)
-    return result.get("status") == "ERROR" and str(result.get("code")) == "401"
+    # 메리츠는 토큰 만료/무효도 HTTP 500으로 내려오고, 본문이 파싱 안 된 raw text로 message에 담긴다.
+    # (EGW00121=무효한 토큰, EGW00123=만료된 토큰 - 공통규격 문서 기준)
+    if result.get("status") != "ERROR":
+        return False
+    message = str(result.get("message") or "")
+    return "EGW00121" in message or "EGW00123" in message
 
 
 async def _authorized_request(

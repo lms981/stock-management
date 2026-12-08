@@ -132,7 +132,7 @@ async def _finalize(
 
 def _record_order_result_meritz(items: List[Dict[str, Any]], base: Dict[str, Any], result: Dict[str, Any]) -> None:
     item = dict(base)
-    if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+    if meritz_client.is_error(result):
         item["error"] = result.get("rsp_msg") or result.get("message") or "주문 실패"
     else:
         item["orderId"] = (result.get("data") or {}).get("oder_no")

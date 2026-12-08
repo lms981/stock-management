@@ -198,7 +198,7 @@ async def _submit_order_group_meritz(side: str, payloads: List[Dict[str, Any]], 
     for i, payload in enumerate(payloads):
         try:
             result = await meritz_client.create_order(side, payload, manager=manager)
-            if result.get("status") == "ERROR" or result.get("rsp_cd") not in (None, "0001"):
+            if meritz_client.is_error(result):
                 last_error = result.get("rsp_msg") or result.get("message") or "주문 실패"
             else:
                 order_no = (result.get("data") or {}).get("oder_no")
