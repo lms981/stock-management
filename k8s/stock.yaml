@@ -61,9 +61,14 @@ spec:
       containers:
         - name: keycloak
           image: quay.io/keycloak/keycloak:26.0
-          args: ["start-dev"]
+          # 운영 모드(start). 주소를 하나로 고정하지 않는다: 내부망(172.30.1.30)과 Tailscale(100.x) 주소로
+          # 접속하고 앱이 여러 발급자(issuer)를 허용하므로, hostname-strict=false로 요청 주소를 따른다.
+          # 앞단에 TLS가 없어 http-enabled=true가 필요하다.
+          args: ["start"]
           env:
             - { name: KC_DB, value: postgres }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_HOSTNAME_STRICT, value: "false" }
           envFrom: [{ secretRef: { name: keycloak-env } }]
           ports: [{ containerPort: 8080, hostPort: 8180 }]
           # 첫 기동에 1~2분 걸린다
