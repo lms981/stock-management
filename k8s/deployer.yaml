@@ -1,0 +1,39 @@
+# GitHub Actions가 배포(롤아웃)할 때만 쓰는 최소 권한 계정.
+# stock-* Deployment만 조회/재시작할 수 있고, Secret은 읽지 못한다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stock-deployer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: stock-deployer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["stock-backend", "stock-frontend"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: stock-deployer
+subjects:
+  - kind: ServiceAccount
+    name: stock-deployer
+roleRef:
+  kind: Role
+  name: stock-deployer
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: stock-deployer-token
+  annotations:
+    kubernetes.io/service-account.name: stock-deployer
+type: kubernetes.io/service-account-token

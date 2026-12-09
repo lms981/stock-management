@@ -1,0 +1,80 @@
+# 주식 관리 앱을 k3s에서 실행하는 설정.
+# - 포트(10081, 18080, 8180)는 기존과 같게 hostPort로 연다. 프론트 이미지와 CORS/Keycloak 주소에
+#   포트가 박혀 있어서 바꾸면 모두 다시 빌드·수정해야 한다.
+# - 노드가 하나라 hostPort가 겹치므로 배포 방식은 Recreate (기존 Pod을 내린 뒤 새 Pod을 올린다).
+# - 비밀 값은 이 파일에 없다. Secret(stock-backend-env, keycloak-env)은 서버에서 .env로 만든다 (k8s/README.md).
+# - 앱 이미지는 레지스트리 없이 서버에서 직접 가져오므로 imagePullPolicy: Never.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-backend
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: stock-backend } }
+  template:
+    metadata: { labels: { app: stock-backend } }
+    spec:
+      containers:
+        - name: stock-backend
+          image: stock-backend-image:latest
+          imagePullPolicy: Never
+          envFrom: [{ secretRef: { name: stock-backend-env } }]
+          ports: [{ containerPort: 18080, hostPort: 18080 }]
+          readinessProbe: { tcpSocket: { port: 18080 }, periodSeconds: 5 }
+          resources:
+            requests: { memory: 128Mi, cpu: 50m }
+            limits: { memory: 512Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-frontend
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: stock-frontend } }
+  template:
+    metadata: { labels: { app: stock-frontend } }
+    spec:
+      containers:
+        - name: stock-frontend
+          image: stock-frontend-image:latest
+          imagePullPolicy: Never
+          ports: [{ containerPort: 10081, hostPort: 10081 }]
+          readinessProbe: { tcpSocket: { port: 10081 }, periodSeconds: 5 }
+          resources:
+            requests: { memory: 16Mi, cpu: 10m }
+            limits: { memory: 64Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.0
+          args: ["start-dev"]
+          env:
+            - { name: KC_DB, value: postgres }
+          envFrom: [{ secretRef: { name: keycloak-env } }]
+          ports: [{ containerPort: 8080, hostPort: 8180 }]
+          # 첫 기동에 1~2분 걸린다
+          startupProbe: { tcpSocket: { port: 8080 }, periodSeconds: 5, failureThreshold: 60 }
+          volumeMounts:
+            - { name: theme, mountPath: /opt/keycloak/themes/portfolio-engine }
+          resources:
+            requests: { memory: 512Mi, cpu: 100m }
+            limits: { memory: 1Gi }
+      volumes:
+        - name: theme
+          hostPath:
+            path: /home/minseong/stock-management/keycloak/themes/portfolio-engine
+            type: Directory

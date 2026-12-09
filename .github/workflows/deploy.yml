@@ -48,7 +48,10 @@ jobs:
           target: "stock-management"
           overwrite: true
 
-      - name: Load images & restart containers
+      # 서버에서는 k3s(쿠버네티스)로 실행한다. 이미지를 k3s에 가져온 뒤 롤아웃으로 새 이미지를 반영한다.
+      # - 이미지 가져오기: sudoers에 이 명령 하나만 비밀번호 없이 허용해 두었다 (/etc/sudoers.d/stock-deploy)
+      # - 롤아웃: stock-deployer 계정(~/stock-management/kubeconfig)은 stock-* Deployment 재시작만 가능하다
+      - name: Import images to k3s & rollout
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.SERVER_IP }}
@@ -58,33 +61,39 @@ jobs:
           script: |
             set -e
             cd ~/stock-management
+            export KUBECONFIG=~/stock-management/kubeconfig
 
-            echo "📦 Loading images..."
-            gunzip -c backend-image.tar.gz | docker load
-            gunzip -c frontend-image.tar.gz | docker load
+            echo "📦 Importing images to k3s..."
+            gunzip -c backend-image.tar.gz | sudo /usr/local/bin/k3s ctr -n k8s.io images import -
+            gunzip -c frontend-image.tar.gz | sudo /usr/local/bin/k3s ctr -n k8s.io images import -
             rm -f backend-image.tar.gz frontend-image.tar.gz
 
-            echo "🚀 Restarting FastAPI..."
-            docker stop stock-backend || true
-            docker rm stock-backend || true
-            docker run -d --name stock-backend -p 18080:18080 \
-              --env-file ~/stock-management/backend/.env \
-              --restart unless-stopped stock-backend-image:latest
+            echo "🚀 Rolling out..."
+            kubectl rollout restart deployment/stock-backend deployment/stock-frontend
+            kubectl rollout status deployment/stock-backend --timeout=180s
+            kubectl rollout status deployment/stock-frontend --timeout=180s
 
-            echo "🚀 Restarting React..."
-            docker stop stock-frontend || true
-            docker rm stock-frontend || true
-            docker run -d --name stock-frontend -p 10081:10081 \
-              --restart unless-stopped stock-frontend-image:latest
-
-            docker image prune -f
+            # 헬스체크: 응답이 올 때까지 기다리고, 끝내 안 오면 실패로 끝낸다
+            check() {  # 이름, 주소
+              for i in $(seq 1 30); do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "$2" || true)
+                if [ "$code" = "200" ]; then echo "✅ $1 ($code)"; return 0; fi
+                sleep 2
+              done
+              echo "❌ $1: $2 응답 $code"
+              kubectl logs deployment/$3 --tail=30 || true
+              return 1
+            }
+            check "백엔드" http://localhost:18080/docs stock-backend
+            check "프론트" http://localhost:10081/ stock-frontend
             echo "✅ All services deployed successfully!"
 
 # 사전 준비 (최초 1회만):
 # 1. GitHub Secrets: SERVER_IP, SERVER_USER, SERVER_PASSWORD, SERVER_PORT
-# 2. 서버의 ~/stock-management/backend/.env 에 실제 운영용 값 배치
+# 2. 서버의 ~/stock-management/backend/.env 에 실제 운영용 값 배치 후 k8s/README.md 대로 Secret 생성
 #    (DATABASE_URL, TOSS_CLIENNT_ID, TOSS_API_KEY, FMP_API_KEY, ENCRYPTION_KEY,
 #     JWT_SECRET_KEY, MOCK_LOGIN_USERNAME/PASSWORD, CORS_ORIGINS=http://<SERVER_IP>:10081)
 # 참고: 프론트 포트는 10080이 아니라 10081입니다 - 10080은 Chrome/Firefox가 하드코딩으로
 # 차단하는 "unsafe port" 목록에 있어서(ERR_UNSAFE_PORT) 브라우저에서 아예 접속이 안 됩니다.
 # git clone도, 레지스트리 로그인도 필요 없습니다 - 이미지는 매 배포마다 러너에서 빌드해 tar.gz로 전송됩니다.
+# 서버는 k3s로 운영한다. 최초 설정(Secret, 매니페스트, 배포 계정, sudoers)은 k8s/README.md 참고.
