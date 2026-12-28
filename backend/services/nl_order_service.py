@@ -251,9 +251,16 @@ async def build_order_draft(user: models.User, text: str) -> schemas.NaturalLang
     except HTTPException:
         pass  # 토스 연동이 안 되어 있으면 검증 없이 LLM 추정값만 보여준다 (symbolVerified=False로 표시)
 
-    market = str(parsed.get("market") or ("US" if currency == "USD" else "KR")).upper()
-    if market not in ("KR", "US"):
+    # market도 exchange와 같은 이유로 LLM 추측을 곧이곧대로 믿지 않는다 - 토스 실제 조회로 currency가
+    # 검증됐으면(verified) 그걸 그대로 market으로 쓴다. 기존엔 "parsed.get(market) or ..."라서 LLM이
+    # "KR"이라고 (틀리게) 적으면 truthy라 뒤의 currency 보정이 아예 발동을 안 해, currency=USD로
+    # 검증까지 해놓고도 market="KR"로 나가 메리츠 국내 주문 엔드포인트로 잘못 제출되는 버그가 있었다.
+    if verified and currency in ("KRW", "USD"):
         market = "US" if currency == "USD" else "KR"
+    else:
+        market = str(parsed.get("market") or provisional_market).upper()
+        if market not in ("KR", "US"):
+            market = provisional_market
 
     return schemas.NaturalLanguageOrderDraft(
         symbol=symbol,
