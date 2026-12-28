@@ -116,6 +116,14 @@ const DividendManager: React.FC = () => {
     return buildCalendarCells(calendarMonth.year, calendarMonth.month);
   }, [calendarMonth]);
 
+  const allTimeTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const h of history) {
+      totals[h.currency] = (totals[h.currency] ?? 0) + h.amount;
+    }
+    return totals;
+  }, [history]);
+
   const monthTotals = useMemo(() => {
     if (!calendarMonth) return {};
     const prefix = `${calendarMonth.year}-${String(calendarMonth.month + 1).padStart(2, '0')}`;
@@ -201,6 +209,171 @@ const DividendManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-sm">{error}</div>
+      )}
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">배당금 내역</h3>
+          <button
+            onClick={handleImport}
+            disabled={importing}
+            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition disabled:opacity-50"
+          >
+            <RefreshCw size={12} className={importing ? 'animate-spin' : ''} />
+            {importing ? '가져오는 중...' : '배당금 내역 가져오기'}
+          </button>
+        </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">연동된 메리츠·토스 API에서 실제 받은 배당금만 따로 불러와요. 기존 수동 입력 기록과 비교/중복 제거하지 않고 그대로 함께 쌓입니다.</p>
+        {Object.keys(allTimeTotals).length > 0 && (
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+            지금까지 받은 배당금 총액:{' '}
+            <span className="font-semibold text-amber-600 dark:text-amber-400">
+              {Object.entries(allTimeTotals).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
+            </span>
+          </p>
+        )}
+
+        {importResult && (
+          <div className="mb-4 p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
+            {importResult}
+          </div>
+        )}
+
+        {loading && <div className="p-8 text-gray-500 dark:text-gray-400 text-sm">불러오는 중...</div>}
+
+        {!loading && history.length === 0 && (
+          <div className="p-8 text-gray-400 dark:text-gray-500 text-sm text-center">배당금 기록이 없습니다.</div>
+        )}
+
+        {!loading && history.length > 0 && calendarMonth && (
+          <>
+            <div className="flex items-center justify-between mb-3">
+              <button
+                onClick={() => shiftMonth(-1)}
+                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                {calendarMonth.year}년 {calendarMonth.month + 1}월
+                {Object.keys(monthTotals).length > 0 && (
+                  <span className="ml-2 text-xs font-normal text-amber-600 dark:text-amber-400">
+                    {Object.entries(monthTotals).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={() => shiftMonth(1)}
+                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-400 dark:text-gray-500 mb-1">
+              {WEEKDAYS.map(d => (
+                <div key={d}>{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {calendarCells.map((cell, i) => {
+                const entries = cell.date ? historyByDay.get(cell.date) ?? [] : [];
+                const shown = entries.slice(0, 2);
+                const extraCount = entries.length - shown.length;
+                const isSelected = cell.date === selectedDate;
+                return (
+                  <button
+                    key={i}
+                    disabled={!cell.date}
+                    onClick={() => cell.date && setSelectedDate(cell.date)}
+                    className={`h-20 sm:h-24 p-1.5 rounded-lg border text-left flex flex-col overflow-hidden transition ${
+                      !cell.date
+                        ? 'border-transparent'
+                        : isSelected
+                        ? 'border-amber-400 dark:border-amber-500 bg-amber-50 dark:bg-amber-950/30'
+                        : 'border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800'
+                    }`}
+                  >
+                    {cell.day && <span className="text-[11px] text-gray-400 dark:text-gray-500">{cell.day}</span>}
+                    {shown.map(e => (
+                      <span key={e.id} className="text-[9px] leading-tight font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate block w-full">
+                        {e.symbol} {formatByCurrency(e.amount, e.currency)}
+                      </span>
+                    ))}
+                    {extraCount > 0 && (
+                      <span className="text-[9px] leading-tight text-gray-400 dark:text-gray-500 mt-0.5">+{extraCount}건 더</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedDate && (
+              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">{selectedDate} 배당 내역</h4>
+                {(historyByDay.get(selectedDate) ?? []).length === 0 ? (
+                  <p className="text-sm text-gray-400 dark:text-gray-500">이 날짜엔 기록이 없습니다.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(historyByDay.get(selectedDate) ?? []).map(h => (
+                      <div
+                        key={h.id}
+                        className="flex items-center justify-between gap-2 p-3 rounded-xl border border-gray-100 dark:border-gray-800"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-medium text-gray-900 dark:text-gray-100 truncate">
+                              {h.name ? `${h.name} (${h.symbol})` : h.symbol}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0 ${sourceBadge(h.source).className}`}>
+                              {sourceBadge(h.source).label}
+                            </span>
+                          </div>
+                          {h.memo && <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{h.memo}</div>}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-medium text-gray-900 dark:text-gray-100">{formatByCurrency(h.amount, h.currency)}</span>
+                          {confirmingDeleteId === h.id ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-gray-400 dark:text-gray-500 mr-1">삭제할까요?</span>
+                              <button
+                                onClick={() => handleDelete(h.id)}
+                                disabled={deletingId === h.id}
+                                title="삭제 확인"
+                                className="p-1 rounded-md bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900 transition disabled:opacity-50"
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                onClick={() => setConfirmingDeleteId(null)}
+                                title="취소"
+                                className="p-1 rounded-md bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmingDeleteId(h.id)}
+                              title="배당금 기록 삭제"
+                              className="p-1 rounded-md text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
           <Coins size={18} className="text-amber-500" /> 배당금 기록하기
@@ -285,162 +458,6 @@ const DividendManager: React.FC = () => {
             </button>
           </div>
         </form>
-      </div>
-
-      {error && (
-        <div className="p-4 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-sm">{error}</div>
-      )}
-
-      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <div className="flex items-start justify-between gap-3 mb-1">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">배당금 내역</h3>
-          <button
-            onClick={handleImport}
-            disabled={importing}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={importing ? 'animate-spin' : ''} />
-            {importing ? '가져오는 중...' : '배당금 내역 가져오기'}
-          </button>
-        </div>
-        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">연동된 메리츠·토스 API에서 실제 받은 배당금만 따로 불러와요. 기존 수동 입력 기록과 비교/중복 제거하지 않고 그대로 함께 쌓입니다.</p>
-
-        {importResult && (
-          <div className="mb-4 p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
-            {importResult}
-          </div>
-        )}
-
-        {loading && <div className="p-8 text-gray-500 dark:text-gray-400 text-sm">불러오는 중...</div>}
-
-        {!loading && history.length === 0 && (
-          <div className="p-8 text-gray-400 dark:text-gray-500 text-sm text-center">배당금 기록이 없습니다.</div>
-        )}
-
-        {!loading && history.length > 0 && calendarMonth && (
-          <>
-            <div className="flex items-center justify-between mb-3">
-              <button
-                onClick={() => shiftMonth(-1)}
-                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                {calendarMonth.year}년 {calendarMonth.month + 1}월
-                {Object.keys(monthTotals).length > 0 && (
-                  <span className="ml-2 text-xs font-normal text-amber-600 dark:text-amber-400">
-                    {Object.entries(monthTotals).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={() => shiftMonth(1)}
-                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-400 dark:text-gray-500 mb-1">
-              {WEEKDAYS.map(d => (
-                <div key={d}>{d}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {calendarCells.map((cell, i) => {
-                const entries = cell.date ? historyByDay.get(cell.date) ?? [] : [];
-                const totals = entries.reduce<Record<string, number>>((acc, e) => {
-                  acc[e.currency] = (acc[e.currency] ?? 0) + e.amount;
-                  return acc;
-                }, {});
-                const isSelected = cell.date === selectedDate;
-                return (
-                  <button
-                    key={i}
-                    disabled={!cell.date}
-                    onClick={() => cell.date && setSelectedDate(cell.date)}
-                    className={`h-16 sm:h-20 p-1.5 rounded-lg border text-left flex flex-col overflow-hidden transition ${
-                      !cell.date
-                        ? 'border-transparent'
-                        : isSelected
-                        ? 'border-amber-400 dark:border-amber-500 bg-amber-50 dark:bg-amber-950/30'
-                        : 'border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800'
-                    }`}
-                  >
-                    {cell.day && <span className="text-[11px] text-gray-400 dark:text-gray-500">{cell.day}</span>}
-                    {Object.entries(totals).map(([cur, amt]) => (
-                      <span key={cur} className="text-[10px] font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate">
-                        {formatByCurrency(amt, cur)}
-                      </span>
-                    ))}
-                  </button>
-                );
-              })}
-            </div>
-
-            {selectedDate && (
-              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">{selectedDate} 배당 내역</h4>
-                {(historyByDay.get(selectedDate) ?? []).length === 0 ? (
-                  <p className="text-sm text-gray-400 dark:text-gray-500">이 날짜엔 기록이 없습니다.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {(historyByDay.get(selectedDate) ?? []).map(h => (
-                      <div
-                        key={h.id}
-                        className="flex items-center justify-between gap-2 p-3 rounded-xl border border-gray-100 dark:border-gray-800"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-medium text-gray-900 dark:text-gray-100 truncate">
-                              {h.name ? `${h.name} (${h.symbol})` : h.symbol}
-                            </span>
-                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0 ${sourceBadge(h.source).className}`}>
-                              {sourceBadge(h.source).label}
-                            </span>
-                          </div>
-                          {h.memo && <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{h.memo}</div>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-medium text-gray-900 dark:text-gray-100">{formatByCurrency(h.amount, h.currency)}</span>
-                          {confirmingDeleteId === h.id ? (
-                            <div className="flex items-center gap-1">
-                              <span className="text-xs text-gray-400 dark:text-gray-500 mr-1">삭제할까요?</span>
-                              <button
-                                onClick={() => handleDelete(h.id)}
-                                disabled={deletingId === h.id}
-                                title="삭제 확인"
-                                className="p-1 rounded-md bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900 transition disabled:opacity-50"
-                              >
-                                <Check size={14} />
-                              </button>
-                              <button
-                                onClick={() => setConfirmingDeleteId(null)}
-                                title="취소"
-                                className="p-1 rounded-md bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
-                              >
-                                <X size={14} />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setConfirmingDeleteId(h.id)}
-                              title="배당금 기록 삭제"
-                              className="p-1 rounded-md text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
       </div>
     </div>
   );
