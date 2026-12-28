@@ -7,6 +7,10 @@ import {
   parseNaturalLanguageOrder,
   placeOrder,
   placeMeritzOrder,
+  syncTossPortfolio,
+  syncCashFromToss,
+  syncMeritzPortfolio,
+  syncCashFromMeritz,
   type NaturalLanguageOrderDraft,
   type StockLookupEntry,
   type RankingEntry,
@@ -237,6 +241,14 @@ const TradePage: React.FC = () => {
       setNlSubmitResult({ orderId });
       setNlDraft(null);
       setNlText('');
+      // 체결 후 보유종목/잔액을 자동으로 동기화해서, 매번 수동으로 동기화 버튼을 누를 필요 없게 한다.
+      if (draft.broker === 'TOSS') {
+        syncTossPortfolio().catch(() => {});
+        syncCashFromToss().catch(() => {});
+      } else {
+        syncMeritzPortfolio().catch(() => {});
+        syncCashFromMeritz().catch(() => {});
+      }
     } catch (err) {
       setNlSubmitError(extractErrorMessage(err, '주문 생성에 실패했습니다.'));
     } finally {

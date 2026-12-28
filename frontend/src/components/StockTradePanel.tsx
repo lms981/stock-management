@@ -12,6 +12,8 @@ import {
   createConditionalOrder,
   getConditionalOrders,
   cancelConditionalOrder,
+  syncTossPortfolio,
+  syncCashFromToss,
   type Candle,
   type OrderHistoryEntry,
   type OrderStatus,
@@ -320,6 +322,10 @@ const StockTradePanel: React.FC<Props> = ({
       setOrderResult(result);
       setConfirming(false);
       getOrders(symbol, 20).then(res => setOrders(res.orders)).catch(() => {});
+      // 체결 후 보유종목/잔액을 자동으로 동기화해서, 매번 수동으로 "토스 동기화" 누를 필요 없게 한다.
+      // 지정가처럼 바로 체결 안 되는 주문은 이 시점엔 아직 반영 안 될 수 있지만, 실패해도 조용히 무시.
+      syncTossPortfolio().catch(() => {});
+      syncCashFromToss().catch(() => {});
     } catch (err) {
       setOrderError(extractErrorMessage(err, '주문 생성에 실패했습니다.'));
       setConfirming(false);

@@ -11,6 +11,8 @@ import {
   getMeritzCandles,
   getMeritzOrderbook,
   detectMeritzExchange,
+  syncMeritzPortfolio,
+  syncCashFromMeritz,
   type Candle,
   type OrderbookEntry,
 } from '../api';
@@ -386,6 +388,10 @@ const MeritzTradePanel: React.FC<Props> = ({
       setOrderResult({ orderNo: String(result.oder_no ?? '') });
       setConfirming(false);
       fetchOrders();
+      // 체결 후 보유종목/잔액을 자동으로 동기화해서, 매번 수동으로 "메리츠 동기화" 누를 필요 없게 한다.
+      // 지정가처럼 바로 체결 안 되는 주문은 이 시점엔 아직 반영 안 될 수 있지만, 실패해도 조용히 무시.
+      syncMeritzPortfolio().catch(() => {});
+      syncCashFromMeritz().catch(() => {});
     } catch (err) {
       setOrderError(extractErrorMessage(err, '주문 생성에 실패했습니다.'));
       setConfirming(false);

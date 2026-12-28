@@ -1208,7 +1208,14 @@ const AssetManager: React.FC = () => {
       )}
 
       {selectedAsset && (
-        <StockDetailModal asset={selectedAsset} onClose={() => setSelectedAsset(null)} />
+        <StockDetailModal
+          asset={selectedAsset}
+          onClose={() => {
+            setSelectedAsset(null);
+            // 모달에서 거래했을 수 있으니(자동 동기화는 걸려있음) 목록도 최신화해서 보여준다.
+            fetchAssets(true);
+          }}
+        />
       )}
     </div>
   );
