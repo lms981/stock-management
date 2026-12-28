@@ -143,3 +143,25 @@ async def sync_cash_from_meritz(db: Session, user_id: int, manager: Optional[mer
     db.commit()
     db.refresh(user)
     return user
+
+
+# 메리츠 국내주식 매수/매도 후 결제(T+2) 대기 중인 금액 - 실시간 조회 전용이라 DB에 저장하지 않는다
+# (잔액 동기화와 달리 매일 영업일 기준으로 저절로 바뀌는 값이라 캐싱해봐야 의미가 없음).
+# pendingKrw는 "결제가 끝나면 예수금이 지금보다 얼마나 바뀌는지"를 부호로 보여준다 -
+# 최근에 판 게 있으면 +(받을 돈), 산 게 있으면 -(나갈 돈)가 된다.
+async def get_meritz_settlement(manager: Optional[meritz_client.MeritzTokenManager] = None) -> schemas.MeritzSettlementResponse:
+    result = await meritz_client.get_deposit(manager=manager)
+    if meritz_client.is_error(result):
+        raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "예수금 정보를 가져오지 못했습니다."))
+
+    data = result.get("data") or {}
+    today = float(data.get("tfam") or 0)
+    d1 = float(data.get("d1_aft_tfam") or 0)
+    d2 = float(data.get("d2_aft_tfam") or 0)
+    return schemas.MeritzSettlementResponse(
+        todayKrw=today,
+        d1Krw=d1,
+        d2Krw=d2,
+        pendingKrw=d2 - today,
+        withdrawableKrw=float(data.get("drng_able_amt") or 0),
+    )

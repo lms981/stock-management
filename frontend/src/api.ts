@@ -312,6 +312,18 @@ export const syncCashFromToss = () =>
 export const syncCashFromMeritz = () =>
   axios.post<UserBalance>(`${API_BASE}/exchange/sync-cash-meritz`).then(res => res.data);
 
+// 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 읽기 전용, pendingKrw는 최근 매도가 있으면 +, 매수가 있으면 -
+export interface MeritzSettlement {
+  todayKrw: number;
+  d1Krw: number;
+  d2Krw: number;
+  pendingKrw: number;
+  withdrawableKrw: number;
+}
+
+export const getMeritzSettlement = () =>
+  axios.get<MeritzSettlement>(`${API_BASE}/exchange/meritz-settlement`).then(res => res.data);
+
 export const getExchangeHistory = () =>
   axios.get<ExchangeHistoryEntry[]>(`${API_BASE}/exchange/history`).then(res => res.data);
 

@@ -53,6 +53,12 @@ async def sync_cash_meritz(db: Session = Depends(get_db), current_user: models.U
         raise HTTPException(status_code=400, detail="메리츠 계좌에서 현금 정보를 가져오지 못했습니다.")
     return user
 
+# 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 읽기 전용, 잔액에 반영하지 않고 그냥 보여주기만 함
+@router.get("/meritz-settlement", response_model=schemas.MeritzSettlementResponse)
+async def read_meritz_settlement(current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    return await exchange_service.get_meritz_settlement(manager=manager)
+
 # 대시보드/환전 화면에 쓰이는 환율. 오늘 날짜로 수동 설정을 해뒀으면 그 값을 우선 적용하고,
 # 아니면(날짜가 지났으면 자동으로) 실시간 API 값을 그대로 쓴다.
 @router.get("/rate", response_model=schemas.ExchangeRateResponse)

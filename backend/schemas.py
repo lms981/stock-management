@@ -146,6 +146,15 @@ class UserBalanceResponse(BaseModel):
     class Config:
         from_attributes = True
 
+# 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - pendingKrw는 d2Krw - todayKrw
+# (최근 매도가 있으면 +, 매수가 있으면 -)
+class MeritzSettlementResponse(BaseModel):
+    todayKrw: float
+    d1Krw: float
+    d2Krw: float
+    pendingKrw: float
+    withdrawableKrw: float
+
 # 환전 실행 응답 타입
 class ExchangeExecuteResponse(BaseModel):
     user: UserBalanceResponse

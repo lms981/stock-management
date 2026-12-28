@@ -6,6 +6,7 @@ import {
   executeExchange,
   getExchangeBalance,
   getExchangeHistory,
+  getMeritzSettlement,
   getUsdKrwRate,
   syncCashFromToss,
   syncCashFromMeritz,
@@ -15,6 +16,7 @@ import {
   type Currency,
   type ExchangeHistoryEntry,
   type ExchangeRateInfo,
+  type MeritzSettlement,
   type UserBalance,
 } from '../api';
 import Pagination from './Pagination';
@@ -56,6 +58,9 @@ const ExchangeManager: React.FC = () => {
   const [syncingMeritzCash, setSyncingMeritzCash] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  // 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 메리츠 연동 안 되어 있으면 조용히 비워둠
+  const [meritzSettlement, setMeritzSettlement] = useState<MeritzSettlement | null>(null);
 
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
@@ -119,6 +124,9 @@ const ExchangeManager: React.FC = () => {
 
   useEffect(() => {
     fetchAll();
+    getMeritzSettlement()
+      .then(setMeritzSettlement)
+      .catch(() => setMeritzSettlement(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -219,6 +227,9 @@ const ExchangeManager: React.FC = () => {
     try {
       await syncCashFromMeritz();
       await fetchAll();
+      getMeritzSettlement()
+        .then(setMeritzSettlement)
+        .catch(() => setMeritzSettlement(null));
     } catch (err) {
       setError(extractErrorMessage(err, '메리츠 현금 동기화에 실패했습니다.'));
     } finally {
@@ -348,6 +359,17 @@ const ExchangeManager: React.FC = () => {
               {balance ? formatByCurrency(balance.meritz_usd_balance, 'USD') : '-'}
             </span>
           </div>
+          {meritzSettlement && Math.abs(meritzSettlement.pendingKrw) >= 1 && (
+            <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-gray-50 dark:border-gray-800">
+              <span className="text-sm text-gray-500 dark:text-gray-400" title="D+2 예수금 - 당일 예수금. 최근 매도가 있으면 +(받을 돈), 매수가 있으면 -(나갈 돈)">
+                결제 대기(D+2)
+              </span>
+              <span className={`text-sm font-semibold ${meritzSettlement.pendingKrw >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                {meritzSettlement.pendingKrw >= 0 ? '+' : '-'}
+                {formatByCurrency(Math.abs(meritzSettlement.pendingKrw), 'KRW')}
+              </span>
+            </div>
+          )}
         </div>
         <div className="bg-white dark:bg-gray-900 p-5 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
           <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">수동자산</p>
