@@ -79,6 +79,7 @@ const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
       filled: num(row.cntg_dqty),
       remaining: num(row.ncnt_odqt),
       price: num(row.ovrs_stck_oder_prc),
+      filledPrice: num(row.cntg_crnc_prc), // 실제 체결단가 - 시장가 주문은 주문가(price)가 0이라 이걸 따로 봐야 함
       orderDate: String(row.oder_date ?? todayYmd()),
       orderTypeCode: String(row.aspr_type_code ?? ''), // "1"=시장가 "2"=지정가 (해외 전용 코드, 국내와 다름)
       raw: row,
@@ -91,6 +92,7 @@ const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
     filled: num(row.total_cntg_qty),
     remaining: num(row.ncnt_qty ?? row.oder_able_qty),
     price: num(row.oder_unpr),
+    filledPrice: num(row.cntg_unpr), // 실제 체결단가 - 시장가 주문은 주문가(price)가 0이라 이걸 따로 봐야 함
     orderDate: String(row._oder_date ?? todayYmd()), // 주문내역(기간) 조회에서 서버가 조회 날짜를 직접 붙여준 값
     orderTypeCode: String(row.oder_cls_code ?? ''), // "01"=지정가 "05"=시장가
     raw: row,
@@ -679,7 +681,13 @@ const MeritzTradePanel: React.FC<Props> = ({
                       </td>
                       <td className="px-2 py-2">{orderTypeLabel(o.orderTypeCode, overseas)}</td>
                       <td className="px-2 py-2">{o.quantity}주</td>
-                      <td className="px-2 py-2">{o.price > 0 ? o.price.toLocaleString() : '시장가'}</td>
+                      <td className="px-2 py-2">
+                        {o.filledPrice > 0
+                          ? o.filledPrice.toLocaleString()
+                          : o.price > 0
+                          ? o.price.toLocaleString()
+                          : '시장가'}
+                      </td>
                       <td className="px-2 py-2">{o.filled}/{o.quantity}</td>
                       <td className="px-2 py-2">
                         <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${status.style}`}>{status.label}</span>
