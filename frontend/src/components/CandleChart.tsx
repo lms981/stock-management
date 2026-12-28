@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Candle } from '../api';
 
 interface Props {
@@ -6,7 +6,7 @@ interface Props {
   currency?: string;
 }
 
-const WIDTH = 600;
+const DEFAULT_WIDTH = 600; // ResizeObserver가 측정하기 전까지만 쓰는 초기값
 const HEIGHT = 220;
 const PADDING_Y = 16;
 
@@ -17,6 +17,7 @@ const DOWN_CLASS = 'stroke-[#2a78d6] fill-[#2a78d6] dark:stroke-[#3987e5] dark:f
 const CandleChart: React.FC<Props> = ({ candles, currency = 'USD' }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
 
   const data = useMemo(
     () =>
@@ -30,6 +31,18 @@ const CandleChart: React.FC<Props> = ({ candles, currency = 'USD' }) => {
     [candles]
   );
 
+  // viewBox를 실제 렌더링 폭에 맞춰야 preserveAspectRatio 기본값(letterbox)으로 인한 여백이나
+  // "none"으로 인한 비율 왜곡 없이, 마우스 좌표 계산도 그래프와 정확히 들어맞는다.
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const update = () => setWidth(el.clientWidth || DEFAULT_WIDTH);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [data.length]);
+
   if (data.length === 0) {
     return <div className="p-8 text-center text-gray-400 dark:text-gray-500 text-sm">차트 데이터가 없습니다.</div>;
   }
@@ -37,7 +50,7 @@ const CandleChart: React.FC<Props> = ({ candles, currency = 'USD' }) => {
   const yMax = Math.max(...data.map(d => d.high));
   const yMin = Math.min(...data.map(d => d.low));
   const yRange = yMax - yMin || 1;
-  const xStep = WIDTH / data.length;
+  const xStep = width / data.length;
   const candleWidth = Math.max(xStep * 0.6, 1);
 
   const yToPixel = (value: number) =>
@@ -46,7 +59,7 @@ const CandleChart: React.FC<Props> = ({ candles, currency = 'USD' }) => {
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const relX = ((e.clientX - rect.left) / rect.width) * WIDTH;
+    const relX = ((e.clientX - rect.left) / rect.width) * width;
     const idx = Math.min(data.length - 1, Math.max(0, Math.floor(relX / xStep)));
     setHoverIdx(idx);
   };
@@ -74,8 +87,7 @@ const CandleChart: React.FC<Props> = ({ candles, currency = 'USD' }) => {
       </div>
       <svg
         ref={svgRef}
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        preserveAspectRatio="none"
+        viewBox={`0 0 ${width} ${HEIGHT}`}
         className="w-full h-[220px]"
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHoverIdx(null)}
