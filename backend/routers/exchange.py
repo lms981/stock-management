@@ -1,8 +1,9 @@
 # backend/routers/exchange.py
+import time
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Tuple
 from database import get_db
 from services import exchange_service, fx_service, auth_service
 import schemas, models
@@ -14,6 +15,21 @@ KST_OFFSET = timedelta(hours=9)
 
 def _today_kst_str() -> str:
     return (datetime.utcnow() + KST_OFFSET).date().isoformat()
+
+
+# 메리츠가 연동돼 있으면 실시간 환전 적용환율(매수/매도 평균)을 우선 쓰고, 연동이 없거나
+# 조회가 실패하면 fx_service의 (1시간 캐시) 환율로 조용히 폴백한다.
+async def _get_live_rate(current_user: models.User) -> Tuple[float, float]:
+    fallback_rate, fallback_fetched_at = await fx_service.get_usd_krw_rate()
+    try:
+        manager = auth_service.get_user_meritz_manager(current_user)
+    except HTTPException:
+        return fallback_rate, fallback_fetched_at
+
+    meritz_rate = await exchange_service.get_live_usd_krw_rate(manager)
+    if meritz_rate:
+        return meritz_rate, time.time()
+    return fallback_rate, fallback_fetched_at
 
 @router.post("/execute", response_model=schemas.ExchangeExecuteResponse)
 def execute_exchange(exchange_data: schemas.ExchangeRequest, db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
@@ -75,7 +91,7 @@ async def read_meritz_settlement(current_user: models.User = Depends(auth_servic
 # 아니면(날짜가 지났으면 자동으로) 실시간 API 값을 그대로 쓴다.
 @router.get("/rate", response_model=schemas.ExchangeRateResponse)
 async def read_usd_krw_rate(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
-    live_rate, fetched_at = await fx_service.get_usd_krw_rate()
+    live_rate, fetched_at = await _get_live_rate(current_user)
 
     is_override = current_user.manual_usd_krw_rate is not None and current_user.manual_usd_krw_rate_date == _today_kst_str()
     effective_rate = current_user.manual_usd_krw_rate if is_override else live_rate
@@ -98,7 +114,7 @@ async def set_manual_rate(
     current_user.manual_usd_krw_rate = payload.rate
     current_user.manual_usd_krw_rate_date = _today_kst_str()
     db.commit()
-    live_rate, fetched_at = await fx_service.get_usd_krw_rate()
+    live_rate, fetched_at = await _get_live_rate(current_user)
     return schemas.ExchangeRateResponse(
         base="USD",
         quote="KRW",
@@ -113,7 +129,7 @@ async def clear_manual_rate(db: Session = Depends(get_db), current_user: models.
     current_user.manual_usd_krw_rate = None
     current_user.manual_usd_krw_rate_date = None
     db.commit()
-    live_rate, fetched_at = await fx_service.get_usd_krw_rate()
+    live_rate, fetched_at = await _get_live_rate(current_user)
     return schemas.ExchangeRateResponse(
         base="USD",
         quote="KRW",

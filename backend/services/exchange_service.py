@@ -1,5 +1,6 @@
 # services/exchange_service.py
 import datetime as dt
+import time
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from typing import List, Optional
@@ -8,6 +9,33 @@ import toss_client
 import meritz_client
 
 MERITZ_FOREX_IMPORT_START_DATE = "20200101"  # 메리츠 환전 내역 조회 시작 기준일 (계좌 개설일보다 충분히 이른 날짜)
+
+# 메리츠 실시간 환전 적용환율(매수/매도 평균) 캐시 - 시장 전체 환율이라 사용자 구분 없이 공유해도 되고,
+# Dashboard가 짧은 주기(최소 10초)로 폴링하므로 매 요청마다 메리츠 API를 부르지 않도록 짧게 캐싱한다.
+_meritz_rate_cache: dict = {"rate": None, "fetched_at": None}
+MERITZ_RATE_CACHE_TTL_SECONDS = 20
+
+
+async def get_live_usd_krw_rate(manager: Optional[meritz_client.MeritzTokenManager]) -> Optional[float]:
+    now = time.time()
+    cached_rate = _meritz_rate_cache["rate"]
+    if cached_rate is not None and now - _meritz_rate_cache["fetched_at"] < MERITZ_RATE_CACHE_TTL_SECONDS:
+        return cached_rate
+
+    result = await meritz_client.get_forex_applied_rate("USD", manager=manager)
+    if meritz_client.is_error(result):
+        return cached_rate
+
+    data = result.get("data") or {}
+    buy = float(data.get("tltr_aply_byrt") or 0)
+    sell = float(data.get("tltr_aply_slrt") or 0)
+    if buy <= 0 or sell <= 0:
+        return cached_rate
+
+    rate = (buy + sell) / 2
+    _meritz_rate_cache["rate"] = rate
+    _meritz_rate_cache["fetched_at"] = now
+    return rate
 
 
 # 이 함수를 호출하는 시점엔 auth_service.get_current_user가 이미 실제 유저를 찾았거나 생성해뒀어야 하므로,
