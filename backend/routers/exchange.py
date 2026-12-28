@@ -54,10 +54,16 @@ async def sync_cash_meritz(db: Session = Depends(get_db), current_user: models.U
     return user
 
 # 메리츠 환전 내역을 API로 가져와 exchange_histories에 추가 (기존 수동 입력 기록과는 매칭/비교하지 않고 별도로 쌓음)
-@router.post("/import-meritz-history", response_model=schemas.MeritzForexImportResponse)
+@router.post("/import-meritz-history", response_model=schemas.ForexImportResponse)
 async def import_meritz_history(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
     manager = auth_service.get_user_meritz_manager(current_user)
     return await exchange_service.import_meritz_forex_history(db, user_id=current_user.id, manager=manager)
+
+# 토스 거래내역(환전)을 API로 가져와 exchange_histories에 추가 (기존 수동 입력 기록과는 매칭/비교하지 않고 별도로 쌓음)
+@router.post("/import-toss-history", response_model=schemas.ForexImportResponse)
+async def import_toss_history(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    return await exchange_service.import_toss_forex_history(db, user_id=current_user.id, manager=manager)
 
 # 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 읽기 전용, 잔액에 반영하지 않고 그냥 보여주기만 함
 @router.get("/meritz-settlement", response_model=schemas.MeritzSettlementResponse)

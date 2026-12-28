@@ -191,6 +191,25 @@ async def get_valuation(manager: Optional[MeritzTokenManager] = None) -> Dict[st
     return await _authorized_request(manager, "GET", f"{BASE_URL}/accounts/v1/me/valuation")
 
 
+async def get_transactions(
+    from_date: str,
+    to_date: Optional[str] = None,
+    sort: str = "ASC",
+    tr_cont: Optional[str] = None,
+    tr_cont_key: Optional[str] = None,
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """내 계좌 입출금·거래내역 조회 (매매/배당/이자/입출금 등 적요코드로 구분). 한 페이지에 10건,
+    더 있으면 응답의 tr_cont="1"이고 tr_cont_key가 내려오는데 그대로 다음 요청에 넣으면 이어서 조회된다."""
+    params: Dict[str, Any] = {"from": from_date, "sort": sort}
+    if to_date:
+        params["to"] = to_date
+    if tr_cont:
+        params["tr_cont"] = tr_cont
+        params["tr_cont_key"] = tr_cont_key
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/accounts/v1/me/transactions", params=params)
+
+
 # ---- 시세 (국내) ----
 
 async def get_prices(symbol: str, mrkt_div_code: str = "TJ", manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:

@@ -13,10 +13,12 @@ import {
   getMeritzForexAppliedRate,
   applyMeritzForexExchange,
   importMeritzForexHistory,
+  importTossForexHistory,
   updateCashBalance,
   type Currency,
   type ExchangeHistoryEntry,
   type ExchangeRateInfo,
+  type HistorySource,
   type MeritzSettlement,
   type UserBalance,
 } from '../api';
@@ -38,6 +40,12 @@ const formatByCurrency = (value: number, currency: Currency) =>
 
 const inputClass =
   'w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-lg p-2 text-sm';
+
+const sourceBadge = (source: HistorySource) => {
+  if (source === 'MERITZ_API') return { label: '메리츠 API', className: 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400' };
+  if (source === 'TOSS_API') return { label: '토스 API', className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400' };
+  return { label: '수동입력', className: 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400' };
+};
 
 const ExchangeManager: React.FC = () => {
   const [balance, setBalance] = useState<UserBalance | null>(null);
@@ -61,6 +69,8 @@ const ExchangeManager: React.FC = () => {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [importingMeritzHistory, setImportingMeritzHistory] = useState(false);
   const [meritzImportResult, setMeritzImportResult] = useState<string | null>(null);
+  const [importingTossHistory, setImportingTossHistory] = useState(false);
+  const [tossImportResult, setTossImportResult] = useState<string | null>(null);
 
   // 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 메리츠 연동 안 되어 있으면 조용히 비워둠
   const [meritzSettlement, setMeritzSettlement] = useState<MeritzSettlement | null>(null);
@@ -234,6 +244,21 @@ const ExchangeManager: React.FC = () => {
       setError(extractErrorMessage(err, '메리츠 환전 내역 가져오기에 실패했습니다.'));
     } finally {
       setImportingMeritzHistory(false);
+    }
+  };
+
+  const handleImportTossHistory = async () => {
+    setError(null);
+    setTossImportResult(null);
+    setImportingTossHistory(true);
+    try {
+      const result = await importTossForexHistory();
+      await fetchAll();
+      setTossImportResult(`${result.importedCount}건 추가됨 (이미 있던 ${result.skippedCount}건은 건너뜀)`);
+    } catch (err) {
+      setError(extractErrorMessage(err, '토스 환전 내역 가져오기에 실패했습니다.'));
+    } finally {
+      setImportingTossHistory(false);
     }
   };
 
@@ -648,23 +673,38 @@ const ExchangeManager: React.FC = () => {
       )}
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm min-h-[200px]">
-        <div className="flex items-start justify-between gap-3 mb-1">
+        <div className="flex items-start justify-between gap-3 mb-1 flex-wrap">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">환전 기록</h3>
-          <button
-            onClick={handleImportMeritzHistory}
-            disabled={importingMeritzHistory}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={importingMeritzHistory ? 'animate-spin' : ''} />
-            {importingMeritzHistory ? '가져오는 중...' : '메리츠 환전내역 가져오기'}
-          </button>
+          <div className="flex gap-2 shrink-0">
+            <button
+              onClick={handleImportMeritzHistory}
+              disabled={importingMeritzHistory}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition disabled:opacity-50"
+            >
+              <RefreshCw size={12} className={importingMeritzHistory ? 'animate-spin' : ''} />
+              {importingMeritzHistory ? '가져오는 중...' : '메리츠 환전내역 가져오기'}
+            </button>
+            <button
+              onClick={handleImportTossHistory}
+              disabled={importingTossHistory}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition disabled:opacity-50"
+            >
+              <RefreshCw size={12} className={importingTossHistory ? 'animate-spin' : ''} />
+              {importingTossHistory ? '가져오는 중...' : '토스 환전내역 가져오기'}
+            </button>
+          </div>
         </div>
         <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">삭제해도 KRW/USD 잔액은 자동으로 되돌아가지 않습니다. 필요하면 위 "보유 현금 설정"에서 직접 조정해주세요.</p>
-        <p className="text-xs text-gray-400 dark:text-gray-500 mb-6">"메리츠 환전내역 가져오기"는 메리츠 API에서 실제 체결된 환전만 따로 불러와요. 기존 수동 입력 기록과 비교/중복 제거하지 않고 그대로 함께 쌓이니, 토스+메리츠 자금을 섞어서 환전한 적이 있다면 두 기록이 겹칠 수 있어요.</p>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-6">"환전내역 가져오기"는 각 증권사 API에서 실제 체결된 환전만 따로 불러와요. 기존 수동 입력 기록과 비교/중복 제거하지 않고 그대로 함께 쌓이니, 토스+메리츠 자금을 섞어서 환전한 적이 있다면 기록이 겹칠 수 있어요.</p>
 
         {meritzImportResult && (
           <div className="mb-4 p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
-            {meritzImportResult}
+            메리츠: {meritzImportResult}
+          </div>
+        )}
+        {tossImportResult && (
+          <div className="mb-4 p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
+            토스: {tossImportResult}
           </div>
         )}
 
@@ -724,8 +764,8 @@ const ExchangeManager: React.FC = () => {
                     <td className="px-4 py-4">{formatByCurrency(h.to_amount, h.to_currency)}</td>
                     <td className="px-4 py-4">{h.exchange_rate.toLocaleString()}</td>
                     <td className="px-4 py-4">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${h.source === 'MERITZ_API' ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'}`}>
-                        {h.source === 'MERITZ_API' ? '메리츠 API' : '수동입력'}
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${sourceBadge(h.source).className}`}>
+                        {sourceBadge(h.source).label}
                       </span>
                     </td>
                     <td className="px-4 py-4 text-right">
@@ -775,8 +815,8 @@ const ExchangeManager: React.FC = () => {
                       <span className="font-medium text-gray-900 dark:text-gray-100">
                         {h.from_currency} → {h.to_currency}
                       </span>
-                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${h.source === 'MERITZ_API' ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'}`}>
-                        {h.source === 'MERITZ_API' ? '메리츠 API' : '수동입력'}
+                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${sourceBadge(h.source).className}`}>
+                        {sourceBadge(h.source).label}
                       </span>
                     </div>
                     <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{new Date(`${h.created_at}Z`).toLocaleString()}</div>

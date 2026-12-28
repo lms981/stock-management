@@ -258,6 +258,8 @@ export interface ExchangeRequestInput {
   exchange_rate: number;
 }
 
+export type HistorySource = 'MANUAL' | 'MERITZ_API' | 'TOSS_API';
+
 export interface ExchangeHistoryEntry {
   id: number;
   from_currency: Currency;
@@ -266,7 +268,7 @@ export interface ExchangeHistoryEntry {
   to_amount: number;
   exchange_rate: number;
   created_at: string;
-  source: 'MANUAL' | 'MERITZ_API';
+  source: HistorySource;
 }
 
 export interface UserBalance {
@@ -331,13 +333,16 @@ export const getMeritzSettlement = () =>
 export const getExchangeHistory = () =>
   axios.get<ExchangeHistoryEntry[]>(`${API_BASE}/exchange/history`).then(res => res.data);
 
-export interface MeritzForexImportResult {
+export interface ForexImportResult {
   importedCount: number;
   skippedCount: number;
 }
 
 export const importMeritzForexHistory = () =>
-  axios.post<MeritzForexImportResult>(`${API_BASE}/exchange/import-meritz-history`).then(res => res.data);
+  axios.post<ForexImportResult>(`${API_BASE}/exchange/import-meritz-history`).then(res => res.data);
+
+export const importTossForexHistory = () =>
+  axios.post<ForexImportResult>(`${API_BASE}/exchange/import-toss-history`).then(res => res.data);
 
 export const deleteExchangeHistory = (id: number) =>
   axios.delete(`${API_BASE}/exchange/history/${id}`);
@@ -760,6 +765,7 @@ export interface DividendHistoryEntry {
   paid_at: string;
   memo: string | null;
   created_at: string;
+  source: HistorySource;
 }
 
 export interface DividendHistoryInput {
@@ -780,6 +786,14 @@ export const addDividendHistory = (payload: DividendHistoryInput) =>
 
 export const deleteDividendHistory = (id: number) =>
   axios.delete(`${API_BASE}/dividend/history/${id}`);
+
+export interface DividendImportResult {
+  importedCount: number;
+  skippedCount: number;
+}
+
+export const importDividendHistory = () =>
+  axios.post<DividendImportResult>(`${API_BASE}/dividend/import-history`).then(res => res.data);
 
 // 자동 리밸런싱 - 종목별 목표 비중을 설정하고, 오차가 임계치를 넘으면 알림(또는 자동 매수/매도)한다
 export type RebalanceBroker = 'TOSS' | 'MERITZ';

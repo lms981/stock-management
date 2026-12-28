@@ -191,7 +191,7 @@ async def get_meritz_settlement(manager: Optional[meritz_client.MeritzTokenManag
 # 메리츠 쪽 기록만 external_id 기준으로 중복 없이 별도로 쌓는다.
 # 메리츠 API는 한 번에 최대 30건만 내려주고(tr_cont로 더보기 안내는 되지만 헤더/파라미터로는
 # 다음 페이지를 못 당겨와서), 마지막 건의 날짜를 다음 조회 시작일로 밀어가며 반복 조회한다.
-async def import_meritz_forex_history(db: Session, user_id: int, manager: Optional[meritz_client.MeritzTokenManager] = None) -> schemas.MeritzForexImportResponse:
+async def import_meritz_forex_history(db: Session, user_id: int, manager: Optional[meritz_client.MeritzTokenManager] = None) -> schemas.ForexImportResponse:
     end_date = dt.datetime.utcnow().strftime("%Y%m%d")
     cursor = MERITZ_FOREX_IMPORT_START_DATE
 
@@ -248,4 +248,91 @@ async def import_meritz_forex_history(db: Session, user_id: int, manager: Option
         imported += 1
 
     db.commit()
-    return schemas.MeritzForexImportResponse(importedCount=imported, skippedCount=skipped)
+    return schemas.ForexImportResponse(importedCount=imported, skippedCount=skipped)
+
+
+# 토스 거래내역(EXCHANGE_IN/EXCHANGE_OUT)에서 환전 내역을 가져와 exchange_histories에 추가한다.
+# 환전 한 건이 "받은 통화 입금"/"낸 통화 출금" 두 행으로 내려오므로, 체결시각이 가장 가까운 IN-OUT
+# 쌍을 찾아 하나의 환전 기록으로 합친다. 메리츠 쪽과 마찬가지로 기존 수동 입력 기록과는 매칭하지 않고
+# external_id 기준으로 중복 없이 별도로 쌓는다.
+def _pair_toss_exchanges(rows: list) -> list:
+    parsed = sorted(
+        ({**r, "_time": dt.datetime.fromisoformat(r["transactionTime"])} for r in rows),
+        key=lambda r: r["_time"],
+    )
+    used = [False] * len(parsed)
+    pairs = []
+    for i, r in enumerate(parsed):
+        if used[i] or r["transactionType"] != "EXCHANGE_IN":
+            continue
+        best_j, best_diff = None, None
+        for j, o in enumerate(parsed):
+            if used[j] or o["transactionType"] != "EXCHANGE_OUT":
+                continue
+            diff = abs((o["_time"] - r["_time"]).total_seconds())
+            if diff > 60:
+                continue
+            if best_diff is None or diff < best_diff:
+                best_diff, best_j = diff, j
+        if best_j is not None:
+            used[i] = True
+            used[best_j] = True
+            pairs.append((r, parsed[best_j]))
+    return pairs
+
+
+async def import_toss_forex_history(db: Session, user_id: int, manager: Optional[toss_client.TossTokenManager] = None) -> schemas.ForexImportResponse:
+    account_seq = await toss_client.get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="토스 계좌 정보를 가져오지 못했습니다.")
+
+    rows = []
+    cursor = None
+    for _ in range(100):  # 안전장치: 최대 100페이지(10000건)까지만
+        result = await toss_client.get_transactions(
+            account_seq, transaction_types="EXCHANGE_IN,EXCHANGE_OUT", cursor=cursor, limit=100, manager=manager,
+        )
+        if result.get("status") == "ERROR":
+            raise HTTPException(status_code=502, detail=result.get("message", "토스 거래내역 조회에 실패했습니다."))
+        payload = result.get("result") or {}
+        rows.extend(payload.get("transactions") or [])
+        if not payload.get("hasNext"):
+            break
+        cursor = payload.get("nextCursor")
+
+    existing_ids = {
+        r[0]
+        for r in db.query(models.ExchangeHistory.external_id)
+        .filter(models.ExchangeHistory.user_id == user_id, models.ExchangeHistory.external_id.isnot(None))
+        .all()
+    }
+
+    imported = 0
+    skipped = 0
+    for in_row, out_row in _pair_toss_exchanges(rows):
+        external_id = f"toss_fx_{in_row['transactionTime']}"
+        if external_id in existing_ids:
+            skipped += 1
+            continue
+
+        to_amount = float(in_row["amount"])
+        from_amount = float(out_row["amount"])
+        rate = in_row.get("exchangeRate") or out_row.get("exchangeRate")
+        exchange_rate = float(rate) if rate else (from_amount / to_amount if to_amount else 0)
+
+        db.add(models.ExchangeHistory(
+            user_id=user_id,
+            from_currency=out_row["currency"],
+            to_currency=in_row["currency"],
+            from_amount=from_amount,
+            to_amount=to_amount,
+            exchange_rate=exchange_rate,
+            created_at=in_row["_time"].astimezone(dt.timezone.utc).replace(tzinfo=None),
+            source="TOSS_API",
+            external_id=external_id,
+        ))
+        existing_ids.add(external_id)
+        imported += 1
+
+    db.commit()
+    return schemas.ForexImportResponse(importedCount=imported, skippedCount=skipped)

@@ -182,6 +182,8 @@ class DividendHistory(Base):
     paid_at = Column(DateTime, nullable=False)        # 배당 지급일
     memo = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    source = Column(String(20), nullable=False, default="MANUAL")  # MANUAL, MERITZ_API, TOSS_API
+    external_id = Column(String(64), unique=True, nullable=True)   # API로 가져온 건의 중복 수집 방지 키
 
 
 class FmpDataCache(Base):

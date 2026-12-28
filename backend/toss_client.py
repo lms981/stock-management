@@ -242,6 +242,33 @@ async def get_sellable_quantity(account_seq: int, symbol: str, manager: Optional
     )
 
 
+async def get_transactions(
+    account_seq: int,
+    transaction_types: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    cursor: Optional[str] = None,
+    limit: int = 100,
+    manager: Optional[TossTokenManager] = None,
+) -> Dict[str, Any]:
+    """계좌 거래내역 조회 (매매·입출금·환전·배당·이자·수수료·증권 입출고).
+    transaction_types는 콤마로 구분(예: "DIVIDEND"), 미지정 시 전체 유형. from/to는 YYYY-MM-DD(결제일 기준)."""
+    params: Dict[str, Any] = {"limit": limit}
+    if transaction_types:
+        params["transactionTypes"] = transaction_types
+    if from_date:
+        params["from"] = from_date
+    if to_date:
+        params["to"] = to_date
+    if cursor:
+        params["cursor"] = cursor
+    return await _authorized_request(
+        manager, "GET", f"{BASE_URL}/api/v1/transactions",
+        extra_headers={"X-Tossinvest-Account": str(account_seq)},
+        params=params,
+    )
+
+
 async def get_orderbook(symbol: str, manager: Optional[TossTokenManager] = None) -> Dict[str, Any]:
     """종목의 매수/매도 호가 및 잔량을 조회합니다. 계좌 정보 없이 조회 가능."""
     return await _authorized_request(manager, "GET", f"{BASE_URL}/api/v1/orderbook", params={"symbol": symbol})

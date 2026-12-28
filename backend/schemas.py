@@ -132,7 +132,7 @@ class ExchangeHistoryResponse(BaseModel):
         from_attributes = True
 
 
-class MeritzForexImportResponse(BaseModel):
+class ForexImportResponse(BaseModel):
     importedCount: int
     skippedCount: int
 
@@ -347,9 +347,15 @@ class DividendHistoryResponse(BaseModel):
     paid_at: datetime
     memo: Optional[str] = None
     created_at: datetime
+    source: str
 
     class Config:
         from_attributes = True
+
+
+class DividendImportResponse(BaseModel):
+    importedCount: int
+    skippedCount: int
 
 # 대시보드 "시장 지수" 위젯에서 나스닥/S&P500 흐름을 가늠하는 대용 ETF 심볼 (보유 종목의 등락률을 그대로 사용)
 class MarketProxyResponse(BaseModel):
