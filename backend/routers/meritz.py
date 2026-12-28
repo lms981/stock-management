@@ -1,4 +1,5 @@
 # backend/routers/meritz.py
+import asyncio
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 import models
 from database import get_db
 from services import auth_service
+from services.meritz_portfolio_service import _strip_overseas_suffix
 import meritz_client
 
 router = APIRouter()
@@ -214,6 +216,53 @@ async def read_overseas_orders_today(current_user: models.User = Depends(auth_se
     if meritz_client.is_error(result):
         raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "주문 내역 조회에 실패했습니다."))
     return result.get("data", [])
+
+
+# 종목별 주문내역(최근) - 토스처럼 "오늘"에 한정하지 않고 최근 주문을 보여준다. 국내는 메리츠 API가
+# 하루 단위로만 조회돼서(list_orders) 최근 N일을 동시에 조회해 합치고, 해외는 기간 조회 API가
+# 있지만 종목 필터가 없어 받아온 뒤 거래소 접미사를 떼고 종목코드로 걸러낸다.
+_DOMESTIC_HISTORY_LOOKBACK_DAYS = 14
+_OVERSEAS_HISTORY_LOOKBACK_DAYS = 90
+_MAX_HISTORY_ROWS = 20
+
+
+@router.get("/orders/history")
+async def read_orders_history(
+    symbol: str = Query(...),
+    overseas: bool = Query(False),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    today = datetime.utcnow() + KST_OFFSET
+
+    if overseas:
+        start = (today - timedelta(days=_OVERSEAS_HISTORY_LOOKBACK_DAYS)).strftime("%Y%m%d")
+        end = today.strftime("%Y%m%d")
+        rows: list = []
+        tr_cont, tr_cont_key = None, None
+        for _ in range(5):  # 안전장치: 최대 5페이지(150건)
+            result = await meritz_client.list_overseas_orders_history(start, end, tr_cont=tr_cont, tr_cont_key=tr_cont_key, manager=manager)
+            if meritz_client.is_error(result):
+                raise HTTPException(status_code=400, detail=result.get("rsp_msg") or result.get("message", "주문 내역 조회에 실패했습니다."))
+            page = result.get("data") or []
+            rows.extend(r for r in page if _strip_overseas_suffix(r.get("iscd") or "") == symbol)
+            if result.get("tr_cont") != "1":
+                break
+            tr_cont, tr_cont_key = "1", result.get("tr_cont_key")
+        rows.sort(key=lambda r: r.get("cntg_ymdh") or r.get("oder_exec_ymdh") or "", reverse=True)
+        return rows[:_MAX_HISTORY_ROWS]
+
+    dates = [(today - timedelta(days=i)).strftime("%Y%m%d") for i in range(_DOMESTIC_HISTORY_LOOKBACK_DAYS)]
+    results = await asyncio.gather(*(meritz_client.list_orders(d, symbol=symbol, manager=manager) for d in dates))
+    rows = []
+    for d, result in zip(dates, results):
+        if meritz_client.is_error(result):
+            continue  # 휴장일 등으로 조회할 자료가 없는 날은 조용히 건너뜀
+        for row in result.get("data") or []:
+            row["_oder_date"] = d  # 이 응답엔 날짜 필드가 없어 조회에 쓴 날짜를 직접 붙여준다
+            rows.append(row)
+    rows.sort(key=lambda r: (r["_oder_date"], str(r.get("oder_pros_sta_time") or "")), reverse=True)
+    return rows[:_MAX_HISTORY_ROWS]
 
 
 # ============================================================

@@ -4,8 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import {
   placeMeritzOrder,
   cancelMeritzOrder,
-  getMeritzOrders,
-  getMeritzOverseasOrdersToday,
+  getMeritzOrdersHistory,
   getMeritzSellableQuantity,
   getMeritzBuyingPower,
   getMeritzSettlement,
@@ -74,9 +73,9 @@ const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
     return {
       orderNo: String(row.oder_no ?? ''),
       side: row.seln_byov_clcd === '1' ? 'SELL' : 'BUY',
-      quantity: num(row.odqt),
-      filled: num(row.cntg_qty),
-      remaining: num(row.ncnt_qty),
+      quantity: num(row.oder_dqty),
+      filled: num(row.cntg_dqty),
+      remaining: num(row.ncnt_odqt),
       price: num(row.ovrs_stck_oder_prc),
       orderDate: String(row.oder_date ?? todayYmd()),
       orderTypeCode: String(row.aspr_type_code ?? ''), // "1"=시장가 "2"=지정가 (해외 전용 코드, 국내와 다름)
@@ -90,7 +89,7 @@ const normalizeOrder = (row: MeritzOrderRow, overseas: boolean) => {
     filled: num(row.total_cntg_qty),
     remaining: num(row.ncnt_qty ?? row.oder_able_qty),
     price: num(row.oder_unpr),
-    orderDate: todayYmd(),
+    orderDate: String(row._oder_date ?? todayYmd()), // 주문내역(기간) 조회에서 서버가 조회 날짜를 직접 붙여준 값
     orderTypeCode: String(row.oder_cls_code ?? ''), // "01"=지정가 "05"=시장가
     raw: row,
   };
@@ -257,9 +256,8 @@ const MeritzTradePanel: React.FC<Props> = ({
   const fetchOrders = () => {
     setOrdersLoading(true);
     setOrdersError(null);
-    const req = overseas ? getMeritzOverseasOrdersToday() : getMeritzOrders(todayYmd(), symbol);
-    req
-      .then(rows => setOrders(overseas ? rows.filter(r => r.ovrs_stck_symb_iscd === symbol || r.iscd === symbol) : rows))
+    getMeritzOrdersHistory(symbol, overseas)
+      .then(rows => setOrders(rows))
       .catch(err => setOrdersError(extractErrorMessage(err, '주문 내역을 불러오지 못했습니다.')))
       .finally(() => setOrdersLoading(false));
   };
@@ -629,18 +627,19 @@ const MeritzTradePanel: React.FC<Props> = ({
       )}
 
       <div className="border-t border-gray-100 dark:border-gray-800 pt-5 mt-5">
-        <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">오늘 주문 내역</h5>
+        <h5 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">주문내역</h5>
 
         {ordersLoading && <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">불러오는 중...</div>}
         {ordersError && <div className="p-3 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl text-xs">{ordersError}</div>}
         {!ordersLoading && !ordersError && normalizedOrders.length === 0 && (
-          <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">오늘 {symbol} 주문 내역이 없습니다.</div>
+          <div className="p-6 text-center text-gray-400 dark:text-gray-500 text-sm">{symbol} 주문 내역이 없습니다.</div>
         )}
         {!ordersLoading && !ordersError && normalizedOrders.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-gray-600 dark:text-gray-300">
               <thead className="text-[11px] text-gray-400 dark:text-gray-500 uppercase border-b border-gray-100 dark:border-gray-800">
                 <tr>
+                  <th className="px-2 py-2">날짜</th>
                   <th className="px-2 py-2">방향</th>
                   <th className="px-2 py-2">수량</th>
                   <th className="px-2 py-2">가격</th>
@@ -653,7 +652,10 @@ const MeritzTradePanel: React.FC<Props> = ({
                 {normalizedOrders.map(o => {
                   const status = orderStatusLabel(o.filled, o.remaining);
                   return (
-                    <tr key={o.orderNo} className="border-b border-gray-50 dark:border-gray-800/60">
+                    <tr key={`${o.orderDate}-${o.orderNo}`} className="border-b border-gray-50 dark:border-gray-800/60">
+                      <td className="px-2 py-2 text-gray-400 dark:text-gray-500">
+                        {o.orderDate.length === 8 ? `${o.orderDate.slice(4, 6)}/${o.orderDate.slice(6, 8)}` : o.orderDate}
+                      </td>
                       <td className={`px-2 py-2 font-medium ${o.side === 'BUY' ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                         {o.side === 'BUY' ? '매수' : '매도'}
                       </td>

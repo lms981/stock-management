@@ -74,6 +74,7 @@ const DividendManager: React.FC = () => {
   const [importResult, setImportResult] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number } | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'day' | 'month' | 'year'>('day');
 
   const fetchHistory = async () => {
     setLoading(true);
@@ -143,6 +144,41 @@ const DividendManager: React.FC = () => {
     });
     setSelectedDate(null);
   };
+
+  const shiftYear = (delta: number) => {
+    setCalendarMonth(m => (m ? { year: m.year + delta, month: m.month } : m));
+  };
+
+  // "월" 보기: 선택된 연도의 12개월 합계
+  const monthGridTotals = useMemo(() => {
+    const totals: Record<number, Record<string, number>> = {};
+    if (!calendarMonth) return totals;
+    const prefix = String(calendarMonth.year);
+    for (const h of history) {
+      if (!h.paid_at.startsWith(prefix)) continue;
+      const m = Number(h.paid_at.slice(5, 7)) - 1;
+      totals[m] = totals[m] ?? {};
+      totals[m][h.currency] = (totals[m][h.currency] ?? 0) + h.amount;
+    }
+    return totals;
+  }, [history, calendarMonth]);
+
+  // "년" 보기: 기록이 있는 연도 목록과 연도별 합계
+  const yearList = useMemo(() => {
+    const years = new Set<number>();
+    for (const h of history) years.add(Number(h.paid_at.slice(0, 4)));
+    return Array.from(years).sort((a, b) => a - b);
+  }, [history]);
+
+  const yearTotals = useMemo(() => {
+    const totals: Record<number, Record<string, number>> = {};
+    for (const h of history) {
+      const y = Number(h.paid_at.slice(0, 4));
+      totals[y] = totals[y] ?? {};
+      totals[y][h.currency] = (totals[y][h.currency] ?? 0) + h.amount;
+    }
+    return totals;
+  }, [history]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -250,67 +286,169 @@ const DividendManager: React.FC = () => {
         {!loading && history.length > 0 && calendarMonth && (
           <>
             <div className="flex items-center justify-between mb-3">
-              <button
-                onClick={() => shiftMonth(-1)}
-                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                {calendarMonth.year}년 {calendarMonth.month + 1}월
-                {Object.keys(monthTotals).length > 0 && (
-                  <span className="ml-2 text-xs font-normal text-amber-600 dark:text-amber-400">
-                    {Object.entries(monthTotals).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
-                  </span>
-                )}
+              {viewMode !== 'year' ? (
+                <button
+                  onClick={() => (viewMode === 'day' ? shiftMonth(-1) : shiftYear(-1))}
+                  className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+              ) : (
+                <span className="w-7" />
+              )}
+
+              <div className="flex items-center gap-2">
+                <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  {viewMode === 'day' && (
+                    <>
+                      {calendarMonth.year}년 {calendarMonth.month + 1}월
+                      {Object.keys(monthTotals).length > 0 && (
+                        <span className="ml-2 text-xs font-normal text-amber-600 dark:text-amber-400">
+                          {Object.entries(monthTotals).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {viewMode === 'month' && (
+                    <>
+                      {calendarMonth.year}년
+                      {Object.keys(yearTotals[calendarMonth.year] ?? {}).length > 0 && (
+                        <span className="ml-2 text-xs font-normal text-amber-600 dark:text-amber-400">
+                          {Object.entries(yearTotals[calendarMonth.year] ?? {}).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {viewMode === 'year' && '연도별 배당'}
+                </div>
+                <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden text-xs">
+                  {(['day', 'month', 'year'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      onClick={() => setViewMode(mode)}
+                      className={`px-2 py-1 font-medium transition ${
+                        viewMode === mode
+                          ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
+                          : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      {mode === 'day' ? '일' : mode === 'month' ? '월' : '년'}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <button
-                onClick={() => shiftMonth(1)}
-                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                <ChevronRight size={16} />
-              </button>
+
+              {viewMode !== 'year' ? (
+                <button
+                  onClick={() => (viewMode === 'day' ? shiftMonth(1) : shiftYear(1))}
+                  className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              ) : (
+                <span className="w-7" />
+              )}
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-400 dark:text-gray-500 mb-1">
-              {WEEKDAYS.map(d => (
-                <div key={d}>{d}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {calendarCells.map((cell, i) => {
-                const entries = cell.date ? historyByDay.get(cell.date) ?? [] : [];
-                const shown = entries.slice(0, 2);
-                const extraCount = entries.length - shown.length;
-                const isSelected = cell.date === selectedDate;
-                return (
-                  <button
-                    key={i}
-                    disabled={!cell.date}
-                    onClick={() => cell.date && setSelectedDate(cell.date)}
-                    className={`h-20 sm:h-24 p-1.5 rounded-lg border text-left flex flex-col overflow-hidden transition ${
-                      !cell.date
-                        ? 'border-transparent'
-                        : isSelected
-                        ? 'border-amber-400 dark:border-amber-500 bg-amber-50 dark:bg-amber-950/30'
-                        : 'border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800'
-                    }`}
-                  >
-                    {cell.day && <span className="text-[11px] text-gray-400 dark:text-gray-500">{cell.day}</span>}
-                    {shown.map(e => (
-                      <span key={e.id} className="text-[9px] leading-tight font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate block w-full">
-                        {e.symbol} {formatByCurrency(e.amount, e.currency)}
-                      </span>
-                    ))}
-                    {extraCount > 0 && (
-                      <span className="text-[9px] leading-tight text-gray-400 dark:text-gray-500 mt-0.5">+{extraCount}건 더</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {viewMode === 'day' && (
+              <>
+                <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-400 dark:text-gray-500 mb-1">
+                  {WEEKDAYS.map(d => (
+                    <div key={d}>{d}</div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {calendarCells.map((cell, i) => {
+                    const entries = cell.date ? historyByDay.get(cell.date) ?? [] : [];
+                    const shown = entries.slice(0, 2);
+                    const extraCount = entries.length - shown.length;
+                    const isSelected = cell.date === selectedDate;
+                    return (
+                      <button
+                        key={i}
+                        disabled={!cell.date}
+                        onClick={() => cell.date && setSelectedDate(cell.date)}
+                        className={`h-20 sm:h-24 p-1.5 rounded-lg border text-left flex flex-col overflow-hidden transition ${
+                          !cell.date
+                            ? 'border-transparent'
+                            : isSelected
+                            ? 'border-amber-400 dark:border-amber-500 bg-amber-50 dark:bg-amber-950/30'
+                            : 'border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800'
+                        }`}
+                      >
+                        {cell.day && <span className="text-[11px] text-gray-400 dark:text-gray-500">{cell.day}</span>}
+                        {shown.map(e => (
+                          <span key={e.id} className="text-[9px] leading-tight font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate block w-full">
+                            {e.symbol} {formatByCurrency(e.amount, e.currency)}
+                          </span>
+                        ))}
+                        {extraCount > 0 && (
+                          <span className="text-[9px] leading-tight text-gray-400 dark:text-gray-500 mt-0.5">+{extraCount}건 더</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
-            {selectedDate && (
+            {viewMode === 'month' && (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                {Array.from({ length: 12 }).map((_, m) => {
+                  const totals = monthGridTotals[m] ?? {};
+                  const hasData = Object.keys(totals).length > 0;
+                  return (
+                    <button
+                      key={m}
+                      onClick={() => {
+                        setCalendarMonth({ year: calendarMonth.year, month: m });
+                        setSelectedDate(null);
+                        setViewMode('day');
+                      }}
+                      className={`h-20 p-2 rounded-lg border text-left flex flex-col overflow-hidden transition ${
+                        hasData
+                          ? 'border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800'
+                          : 'border-gray-50 dark:border-gray-900 opacity-50'
+                      }`}
+                    >
+                      <span className="text-xs text-gray-400 dark:text-gray-500">{m + 1}월</span>
+                      {Object.entries(totals).map(([cur, amt]) => (
+                        <span key={cur} className="text-[10px] leading-tight font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate">
+                          {formatByCurrency(amt, cur)}
+                        </span>
+                      ))}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {viewMode === 'year' && (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                {yearList.map(y => {
+                  const totals = yearTotals[y] ?? {};
+                  return (
+                    <button
+                      key={y}
+                      onClick={() => {
+                        setCalendarMonth({ year: y, month: 0 });
+                        setViewMode('month');
+                      }}
+                      className="h-20 p-2 rounded-lg border border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800 text-left flex flex-col overflow-hidden transition"
+                    >
+                      <span className="text-xs text-gray-400 dark:text-gray-500">{y}년</span>
+                      {Object.entries(totals).map(([cur, amt]) => (
+                        <span key={cur} className="text-[10px] leading-tight font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate">
+                          {formatByCurrency(amt, cur)}
+                        </span>
+                      ))}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {viewMode === 'day' && selectedDate && (
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
                 <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">{selectedDate} 배당 내역</h4>
                 {(historyByDay.get(selectedDate) ?? []).length === 0 ? (

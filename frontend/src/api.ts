@@ -507,6 +507,12 @@ export const getMeritzOrders = (oderDate?: string, symbol?: string, signal?: Abo
 export const getMeritzOverseasOrdersToday = (signal?: AbortSignal) =>
   axios.get<Record<string, unknown>[]>(`${API_BASE}/meritz/orders/overseas-today`, { signal }).then(res => res.data);
 
+// 종목별 주문내역(최근) - "오늘"에 한정하지 않고 최근 주문을 보여준다 (국내는 최근 14일, 해외는 최근 90일 집계)
+export const getMeritzOrdersHistory = (symbol: string, overseas: boolean, signal?: AbortSignal) =>
+  axios
+    .get<Record<string, unknown>[]>(`${API_BASE}/meritz/orders/history`, { params: { symbol, overseas }, signal })
+    .then(res => res.data);
+
 // 신규(미보유) 해외종목의 상장 거래소 추정 - 전용 검색 API가 없어 나스닥/뉴욕/아멕스를 동시에 조회해 알아냄
 export const detectMeritzExchange = (symbol: string, signal?: AbortSignal) =>
   axios

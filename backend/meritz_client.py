@@ -310,10 +310,15 @@ async def list_orders(
     deal_cls_code: str = "0",
     cntg_cls_code: str = "0",
     symbol: Optional[str] = None,
+    sort_stnd_code: str = "1",
     manager: Optional[MeritzTokenManager] = None,
 ) -> Dict[str, Any]:
-    """주문내역 조회. 하루 단위로만 조회되므로(oder_date, YYYYMMDD), 기간 조회는 호출부에서 날짜별로 반복 호출해야 한다."""
-    params: Dict[str, Any] = {"oder_date": oder_date, "deal_cls_code": deal_cls_code, "cntg_cls_code": cntg_cls_code}
+    """주문내역 조회. 하루 단위로만 조회되므로(oder_date, YYYYMMDD), 기간 조회는 호출부에서 날짜별로 반복 호출해야 한다.
+    sort_stnd_code: "1"=역순(최근 먼저, 기본값), "2"=주문순."""
+    params: Dict[str, Any] = {
+        "oder_date": oder_date, "deal_cls_code": deal_cls_code, "cntg_cls_code": cntg_cls_code,
+        "sort_stnd_code": sort_stnd_code,
+    }
     if symbol:
         params["iscd"] = symbol
     return await _authorized_request(manager, "GET", f"{BASE_URL}/trading/v1/orders/history", params=params)
@@ -477,6 +482,27 @@ async def cancel_overseas_order(order_payload: Dict[str, Any], manager: Optional
 async def list_overseas_orders(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
     """해외주식 당일 주문체결내역 조회."""
     return await _authorized_request(manager, "GET", f"{BASE_URL}/trading/v1/overseas/orders/today")
+
+
+async def list_overseas_orders_history(
+    oder_sta_date: str,
+    oder_fin_date: str,
+    cntg_cls_code: str = "0",
+    seln_byov_clcd: str = "0",
+    tr_cont: Optional[str] = None,
+    tr_cont_key: Optional[str] = None,
+    manager: Optional[MeritzTokenManager] = None,
+) -> Dict[str, Any]:
+    """해외주식 주문체결내역 조회 (기간). 종목 필터가 없어 호출부에서 iscd로 걸러야 한다.
+    한 페이지에 30건, 더 있으면 tr_cont="1"+응답의 tr_cont_key로 이어서 조회."""
+    params: Dict[str, Any] = {
+        "oder_sta_date": oder_sta_date, "oder_fin_date": oder_fin_date,
+        "cntg_cls_code": cntg_cls_code, "seln_byov_clcd": seln_byov_clcd,
+    }
+    if tr_cont:
+        params["tr_cont"] = tr_cont
+        params["tr_cont_key"] = tr_cont_key
+    return await _authorized_request(manager, "GET", f"{BASE_URL}/trading/v1/overseas/orders/history", params=params)
 
 
 # ---- 환전 ----
