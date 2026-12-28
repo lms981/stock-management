@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Coins, RefreshCw, Trash2, X, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Coins, RefreshCw, Trash2, X, Check } from 'lucide-react';
 import {
   addDividendHistory,
   deleteDividendHistory,
@@ -36,6 +36,22 @@ const inputClass =
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+type CalendarCell = { date: string | null; day: number | null };
+
+const buildCalendarCells = (year: number, month: number): CalendarCell[] => {
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: CalendarCell[] = [];
+  for (let i = 0; i < firstWeekday; i++) cells.push({ date: null, day: null });
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ date: `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`, day: d });
+  }
+  while (cells.length % 7 !== 0) cells.push({ date: null, day: null });
+  return cells;
+};
+
 const emptyForm = {
   symbol: '',
   name: '',
@@ -56,6 +72,8 @@ const DividendManager: React.FC = () => {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number } | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const fetchHistory = async () => {
     setLoading(true);
@@ -72,6 +90,51 @@ const DividendManager: React.FC = () => {
   useEffect(() => {
     fetchHistory();
   }, []);
+
+  const historyByDay = useMemo(() => {
+    const map = new Map<string, DividendHistoryEntry[]>();
+    for (const h of history) {
+      const key = h.paid_at.slice(0, 10);
+      const list = map.get(key) ?? [];
+      list.push(h);
+      map.set(key, list);
+    }
+    return map;
+  }, [history]);
+
+  // 처음 로딩되면 가장 최근 배당이 있는 달을 기본으로 보여준다 (안 그러면 데이터가 하나도 없는
+  // 이번 달이 기본으로 뜰 수 있음)
+  useEffect(() => {
+    if (calendarMonth || history.length === 0) return;
+    const latest = history.reduce((max, h) => (h.paid_at > max ? h.paid_at : max), history[0].paid_at);
+    const d = new Date(latest);
+    setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
+  }, [history, calendarMonth]);
+
+  const calendarCells = useMemo(() => {
+    if (!calendarMonth) return [];
+    return buildCalendarCells(calendarMonth.year, calendarMonth.month);
+  }, [calendarMonth]);
+
+  const monthTotals = useMemo(() => {
+    if (!calendarMonth) return {};
+    const prefix = `${calendarMonth.year}-${String(calendarMonth.month + 1).padStart(2, '0')}`;
+    const totals: Record<string, number> = {};
+    for (const h of history) {
+      if (!h.paid_at.startsWith(prefix)) continue;
+      totals[h.currency] = (totals[h.currency] ?? 0) + h.amount;
+    }
+    return totals;
+  }, [history, calendarMonth]);
+
+  const shiftMonth = (delta: number) => {
+    setCalendarMonth(m => {
+      if (!m) return m;
+      const d = new Date(m.year, m.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+    setSelectedDate(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,68 +317,129 @@ const DividendManager: React.FC = () => {
           <div className="p-8 text-gray-400 dark:text-gray-500 text-sm text-center">배당금 기록이 없습니다.</div>
         )}
 
-        {!loading && history.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
-              <thead className="text-xs text-gray-500 dark:text-gray-400 uppercase border-b border-gray-100 dark:border-gray-800">
-                <tr>
-                  <th className="px-4 py-3">지급일</th>
-                  <th className="px-4 py-3">종목</th>
-                  <th className="px-4 py-3">금액</th>
-                  <th className="px-4 py-3">메모</th>
-                  <th className="px-4 py-3">출처</th>
-                  <th className="px-4 py-3"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map(h => (
-                  <tr key={h.id} className="border-b border-gray-50 dark:border-gray-800/60">
-                    <td className="px-4 py-4 text-gray-500 dark:text-gray-400">{new Date(h.paid_at).toLocaleDateString()}</td>
-                    <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-medium">
-                      {h.name ? `${h.name} (${h.symbol})` : h.symbol}
-                    </td>
-                    <td className="px-4 py-4">{formatByCurrency(h.amount, h.currency)}</td>
-                    <td className="px-4 py-4 text-gray-400 dark:text-gray-500">{h.memo || '-'}</td>
-                    <td className="px-4 py-4">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${sourceBadge(h.source).className}`}>
-                        {sourceBadge(h.source).label}
+        {!loading && history.length > 0 && calendarMonth && (
+          <>
+            <div className="flex items-center justify-between mb-3">
+              <button
+                onClick={() => shiftMonth(-1)}
+                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                {calendarMonth.year}년 {calendarMonth.month + 1}월
+                {Object.keys(monthTotals).length > 0 && (
+                  <span className="ml-2 text-xs font-normal text-amber-600 dark:text-amber-400">
+                    {Object.entries(monthTotals).map(([cur, amt]) => formatByCurrency(amt, cur)).join(' + ')}
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={() => shiftMonth(1)}
+                className="p-1.5 rounded-md text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-400 dark:text-gray-500 mb-1">
+              {WEEKDAYS.map(d => (
+                <div key={d}>{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {calendarCells.map((cell, i) => {
+                const entries = cell.date ? historyByDay.get(cell.date) ?? [] : [];
+                const totals = entries.reduce<Record<string, number>>((acc, e) => {
+                  acc[e.currency] = (acc[e.currency] ?? 0) + e.amount;
+                  return acc;
+                }, {});
+                const isSelected = cell.date === selectedDate;
+                return (
+                  <button
+                    key={i}
+                    disabled={!cell.date}
+                    onClick={() => cell.date && setSelectedDate(cell.date)}
+                    className={`h-16 sm:h-20 p-1.5 rounded-lg border text-left flex flex-col overflow-hidden transition ${
+                      !cell.date
+                        ? 'border-transparent'
+                        : isSelected
+                        ? 'border-amber-400 dark:border-amber-500 bg-amber-50 dark:bg-amber-950/30'
+                        : 'border-gray-100 dark:border-gray-800 hover:border-amber-200 dark:hover:border-amber-800'
+                    }`}
+                  >
+                    {cell.day && <span className="text-[11px] text-gray-400 dark:text-gray-500">{cell.day}</span>}
+                    {Object.entries(totals).map(([cur, amt]) => (
+                      <span key={cur} className="text-[10px] font-medium text-amber-600 dark:text-amber-400 mt-0.5 truncate">
+                        {formatByCurrency(amt, cur)}
                       </span>
-                    </td>
-                    <td className="px-4 py-4 text-right">
-                      {confirmingDeleteId === h.id ? (
-                        <div className="flex items-center justify-end gap-1">
-                          <span className="text-xs text-gray-400 dark:text-gray-500 mr-1">삭제할까요?</span>
-                          <button
-                            onClick={() => handleDelete(h.id)}
-                            disabled={deletingId === h.id}
-                            title="삭제 확인"
-                            className="p-1 rounded-md bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900 transition disabled:opacity-50"
-                          >
-                            <Check size={14} />
-                          </button>
-                          <button
-                            onClick={() => setConfirmingDeleteId(null)}
-                            title="취소"
-                            className="p-1 rounded-md bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
-                          >
-                            <X size={14} />
-                          </button>
+                    ))}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedDate && (
+              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">{selectedDate} 배당 내역</h4>
+                {(historyByDay.get(selectedDate) ?? []).length === 0 ? (
+                  <p className="text-sm text-gray-400 dark:text-gray-500">이 날짜엔 기록이 없습니다.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(historyByDay.get(selectedDate) ?? []).map(h => (
+                      <div
+                        key={h.id}
+                        className="flex items-center justify-between gap-2 p-3 rounded-xl border border-gray-100 dark:border-gray-800"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-medium text-gray-900 dark:text-gray-100 truncate">
+                              {h.name ? `${h.name} (${h.symbol})` : h.symbol}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0 ${sourceBadge(h.source).className}`}>
+                              {sourceBadge(h.source).label}
+                            </span>
+                          </div>
+                          {h.memo && <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{h.memo}</div>}
                         </div>
-                      ) : (
-                        <button
-                          onClick={() => setConfirmingDeleteId(h.id)}
-                          title="배당금 기록 삭제"
-                          className="p-1 rounded-md text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-medium text-gray-900 dark:text-gray-100">{formatByCurrency(h.amount, h.currency)}</span>
+                          {confirmingDeleteId === h.id ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-gray-400 dark:text-gray-500 mr-1">삭제할까요?</span>
+                              <button
+                                onClick={() => handleDelete(h.id)}
+                                disabled={deletingId === h.id}
+                                title="삭제 확인"
+                                className="p-1 rounded-md bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900 transition disabled:opacity-50"
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                onClick={() => setConfirmingDeleteId(null)}
+                                title="취소"
+                                className="p-1 rounded-md bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmingDeleteId(h.id)}
+                              title="배당금 기록 삭제"
+                              className="p-1 rounded-md text-gray-300 dark:text-gray-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
