@@ -312,15 +312,15 @@ export const syncCashFromToss = () =>
 export const syncCashFromMeritz = () =>
   axios.post<UserBalance>(`${API_BASE}/exchange/sync-cash-meritz`).then(res => res.data);
 
-// 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 읽기 전용, pendingKrw는 최근 매도가 있으면 +, 매수가 있으면 -
+// 메리츠 "거래는 가능하지만 아직 출금은 안 되는" 금액 - 읽기 전용.
+// orderableKrw/orderableUsd는 UserBalance의 meritz_krw_balance/meritz_usd_balance와 같은 값(이미 총자산에 반영됨).
+// pendingKrw/pendingUsd만큼은 결제가 끝나야 출금 가능 금액(withdrawable)으로 넘어감.
 export interface MeritzSettlement {
-  todayKrw: number;
-  d1Krw: number;
-  d2Krw: number;
-  pendingKrw: number;
+  orderableKrw: number;
   withdrawableKrw: number;
-  todayUsd: number;
-  estimatedUsd: number;
+  pendingKrw: number;
+  orderableUsd: number;
+  withdrawableUsd: number;
   pendingUsd: number;
 }
 

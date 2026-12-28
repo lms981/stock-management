@@ -146,16 +146,15 @@ class UserBalanceResponse(BaseModel):
     class Config:
         from_attributes = True
 
-# 메리츠 국내(KRW)·해외(USD) 매도/매수 후 결제 대기 중인 금액
-# pendingKrw = d2Krw - todayKrw, pendingUsd = estimatedUsd - todayUsd (최근 매도가 있으면 +, 매수가 있으면 -)
+# 메리츠 국내(KRW)·해외(USD)의 "거래는 가능하지만 아직 출금은 안 되는" 금액.
+# orderableKrw/orderableUsd는 meritz_krw_balance/meritz_usd_balance(총자산에 이미 반영된 값)와 같고,
+# pendingKrw/pendingUsd = orderable - withdrawable (결제가 끝나면 출금 가능 금액이 이만큼 늘어남)
 class MeritzSettlementResponse(BaseModel):
-    todayKrw: float
-    d1Krw: float
-    d2Krw: float
-    pendingKrw: float
+    orderableKrw: float
     withdrawableKrw: float
-    todayUsd: float
-    estimatedUsd: float
+    pendingKrw: float
+    orderableUsd: float
+    withdrawableUsd: float
     pendingUsd: float
 
 # 환전 실행 응답 타입

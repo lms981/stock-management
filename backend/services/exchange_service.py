@@ -122,17 +122,22 @@ async def sync_cash_from_toss(db: Session, user_id: int, manager: Optional[toss_
 
 
 # 메리츠 실제 예수금(원화)+외화잔고(달러)를 가져와 메리츠 잔액에 반영. 수동자산은 건드리지 않음.
+#
+# 매도 후 결제 대기 중(T+2)인 돈도 "주문가능금액"에는 이미 포함된다(메리츠가 같은 날 재매매를
+# 허용함) - 그래서 KRW/USD 둘 다 "현재 예수금"이 아니라 "주문가능금액" 계열 필드를 쓴다. 출금은
+# 결제가 끝나야 가능하지만(get_meritz_settlement의 pendingKrw/pendingUsd가 그 차액), 이 앱의
+# 총자산/리밸런싱 계산 목적상 "지금 거래에 쓸 수 있는 돈"이 더 정확한 숫자라고 판단했다.
 async def sync_cash_from_meritz(db: Session, user_id: int, manager: Optional[meritz_client.MeritzTokenManager] = None) -> Optional[models.User]:
     deposit_result = await meritz_client.get_deposit(manager=manager)
-    currencies_result = await meritz_client.get_overseas_currencies(manager=manager)
+    buying_power_result = await meritz_client.get_overseas_buying_power(manager=manager)
 
-    if deposit_result.get("status") == "ERROR" or currencies_result.get("status") == "ERROR":
+    if deposit_result.get("status") == "ERROR" or buying_power_result.get("status") == "ERROR":
         return None
 
     usd_amount = 0.0
-    for row in currencies_result.get("data", []) or []:
+    for row in buying_power_result.get("data", []) or []:
         if row.get("crcd") == "USD":
-            usd_amount = float(row.get("frcr_amt") or 0)
+            usd_amount = float(row.get("oder_crnc_oder_able_camt") or 0)
             break
 
     deposit_data = deposit_result.get("data") or {}
@@ -145,40 +150,34 @@ async def sync_cash_from_meritz(db: Session, user_id: int, manager: Optional[mer
     return user
 
 
-# 메리츠 매수/매도 후 결제 대기 중인 금액 - 실시간 조회 전용이라 DB에 저장하지 않는다
-# (잔액 동기화와 달리 매일 영업일 기준으로 저절로 바뀌는 값이라 캐싱해봐야 의미가 없음).
-# 국내(KRW)와 해외(USD)는 계좌 자체가 다르고 결제 주기도 달라서(국내 T+2, 해외는 더 걸림) 각자 조회한다.
-#   - 국내: 예수금 조회의 d2_aft_tfam(D+2 예수금) - tfam(당일 예수금)
-#   - 해외: 외화잔고 조회의 estm_frcr_amt(추정 외화 예수금, 미결제분 반영) - frcr_amt(외화 예수금)
-# 둘 다 "결제가 끝나면 지금보다 얼마나 바뀌는지"를 부호로 보여준다 - 최근에 판 게 있으면 +(받을 돈),
-# 산 게 있으면 -(나갈 돈)가 된다.
+# 결제가 끝나야만 가능한 "출금"과, 결제 전에도 되는 "거래(주문)"는 메리츠에서 서로 다른 금액이다.
+# meritz_krw_balance/meritz_usd_balance(총자산에 들어가는 값)는 이미 "주문가능금액" 기준이라 매도
+# 대금이 바로 반영되지만, 그중 일부는 아직 출금은 안 되는 돈이다 - 그 차액만 따로 보여준다.
+# 실시간 조회 전용이라 DB에 저장하지 않는다(매일 영업일 기준으로 저절로 바뀌는 값이라 캐싱 무의미).
 async def get_meritz_settlement(manager: Optional[meritz_client.MeritzTokenManager] = None) -> schemas.MeritzSettlementResponse:
     deposit_result = await meritz_client.get_deposit(manager=manager)
     if meritz_client.is_error(deposit_result):
         raise HTTPException(status_code=502, detail=deposit_result.get("rsp_msg") or deposit_result.get("message", "예수금 정보를 가져오지 못했습니다."))
 
     deposit_data = deposit_result.get("data") or {}
-    today_krw = float(deposit_data.get("tfam") or 0)
-    d1_krw = float(deposit_data.get("d1_aft_tfam") or 0)
-    d2_krw = float(deposit_data.get("d2_aft_tfam") or 0)
+    orderable_krw = float(deposit_data.get("oder_able_cash_amt") or 0)
+    withdrawable_krw = float(deposit_data.get("drng_able_amt") or 0)
 
-    today_usd = 0.0
-    estimated_usd = 0.0
-    currencies_result = await meritz_client.get_overseas_currencies(manager=manager)
-    if not meritz_client.is_error(currencies_result):
-        for row in currencies_result.get("data") or []:
+    orderable_usd = 0.0
+    pending_usd = 0.0
+    buying_power_result = await meritz_client.get_overseas_buying_power(manager=manager)
+    if not meritz_client.is_error(buying_power_result):
+        for row in buying_power_result.get("data") or []:
             if row.get("crcd") == "USD":
-                today_usd = float(row.get("frcr_amt") or 0)
-                estimated_usd = float(row.get("estm_frcr_amt") or 0)
+                orderable_usd = float(row.get("oder_crnc_oder_able_camt") or 0)
+                pending_usd = float(row.get("camt") or 0)  # 재매매가능금액 = 거래는 되지만 아직 출금 안 되는 금액
                 break
 
     return schemas.MeritzSettlementResponse(
-        todayKrw=today_krw,
-        d1Krw=d1_krw,
-        d2Krw=d2_krw,
-        pendingKrw=d2_krw - today_krw,
-        withdrawableKrw=float(deposit_data.get("drng_able_amt") or 0),
-        todayUsd=today_usd,
-        estimatedUsd=estimated_usd,
-        pendingUsd=estimated_usd - today_usd,
+        orderableKrw=orderable_krw,
+        withdrawableKrw=withdrawable_krw,
+        pendingKrw=orderable_krw - withdrawable_krw,
+        orderableUsd=orderable_usd,
+        withdrawableUsd=orderable_usd - pending_usd,
+        pendingUsd=pending_usd,
     )

@@ -363,8 +363,8 @@ const ExchangeManager: React.FC = () => {
             <div className="mt-1.5 pt-1.5 border-t border-gray-50 dark:border-gray-800 space-y-1">
               {Math.abs(meritzSettlement.pendingKrw) >= 1 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-500 dark:text-gray-400" title="D+2 예수금 - 당일 예수금(국내). 최근 매도가 있으면 +(받을 돈), 매수가 있으면 -(나갈 돈)">
-                    결제 대기(국내, D+2)
+                  <span className="text-sm text-gray-500 dark:text-gray-400" title="위 KRW에 이미 포함된 금액입니다. 매도 대금이 결제(T+2) 전이라 거래엔 바로 쓸 수 있지만 출금은 아직 안 됩니다">
+                    ↳ 출금 대기(국내)
                   </span>
                   <span className={`text-sm font-semibold ${meritzSettlement.pendingKrw >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                     {meritzSettlement.pendingKrw >= 0 ? '+' : '-'}
@@ -374,8 +374,8 @@ const ExchangeManager: React.FC = () => {
               )}
               {Math.abs(meritzSettlement.pendingUsd) >= 0.01 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-500 dark:text-gray-400" title="추정 외화 예수금 - 외화 예수금(해외). 최근 매도가 있으면 +(받을 돈), 매수가 있으면 -(나갈 돈)">
-                    결제 대기(해외)
+                  <span className="text-sm text-gray-500 dark:text-gray-400" title="위 USD에 이미 포함된 금액입니다. 매도 대금이 결제 전이라 거래엔 바로 쓸 수 있지만 출금은 아직 안 됩니다">
+                    ↳ 출금 대기(해외)
                   </span>
                   <span className={`text-sm font-semibold ${meritzSettlement.pendingUsd >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                     {meritzSettlement.pendingUsd >= 0 ? '+' : '-'}
