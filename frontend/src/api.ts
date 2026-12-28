@@ -319,6 +319,9 @@ export interface MeritzSettlement {
   d2Krw: number;
   pendingKrw: number;
   withdrawableKrw: number;
+  todayUsd: number;
+  estimatedUsd: number;
+  pendingUsd: number;
 }
 
 export const getMeritzSettlement = () =>

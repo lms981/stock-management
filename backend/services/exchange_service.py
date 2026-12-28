@@ -145,23 +145,40 @@ async def sync_cash_from_meritz(db: Session, user_id: int, manager: Optional[mer
     return user
 
 
-# 메리츠 국내주식 매수/매도 후 결제(T+2) 대기 중인 금액 - 실시간 조회 전용이라 DB에 저장하지 않는다
+# 메리츠 매수/매도 후 결제 대기 중인 금액 - 실시간 조회 전용이라 DB에 저장하지 않는다
 # (잔액 동기화와 달리 매일 영업일 기준으로 저절로 바뀌는 값이라 캐싱해봐야 의미가 없음).
-# pendingKrw는 "결제가 끝나면 예수금이 지금보다 얼마나 바뀌는지"를 부호로 보여준다 -
-# 최근에 판 게 있으면 +(받을 돈), 산 게 있으면 -(나갈 돈)가 된다.
+# 국내(KRW)와 해외(USD)는 계좌 자체가 다르고 결제 주기도 달라서(국내 T+2, 해외는 더 걸림) 각자 조회한다.
+#   - 국내: 예수금 조회의 d2_aft_tfam(D+2 예수금) - tfam(당일 예수금)
+#   - 해외: 외화잔고 조회의 estm_frcr_amt(추정 외화 예수금, 미결제분 반영) - frcr_amt(외화 예수금)
+# 둘 다 "결제가 끝나면 지금보다 얼마나 바뀌는지"를 부호로 보여준다 - 최근에 판 게 있으면 +(받을 돈),
+# 산 게 있으면 -(나갈 돈)가 된다.
 async def get_meritz_settlement(manager: Optional[meritz_client.MeritzTokenManager] = None) -> schemas.MeritzSettlementResponse:
-    result = await meritz_client.get_deposit(manager=manager)
-    if meritz_client.is_error(result):
-        raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "예수금 정보를 가져오지 못했습니다."))
+    deposit_result = await meritz_client.get_deposit(manager=manager)
+    if meritz_client.is_error(deposit_result):
+        raise HTTPException(status_code=502, detail=deposit_result.get("rsp_msg") or deposit_result.get("message", "예수금 정보를 가져오지 못했습니다."))
 
-    data = result.get("data") or {}
-    today = float(data.get("tfam") or 0)
-    d1 = float(data.get("d1_aft_tfam") or 0)
-    d2 = float(data.get("d2_aft_tfam") or 0)
+    deposit_data = deposit_result.get("data") or {}
+    today_krw = float(deposit_data.get("tfam") or 0)
+    d1_krw = float(deposit_data.get("d1_aft_tfam") or 0)
+    d2_krw = float(deposit_data.get("d2_aft_tfam") or 0)
+
+    today_usd = 0.0
+    estimated_usd = 0.0
+    currencies_result = await meritz_client.get_overseas_currencies(manager=manager)
+    if not meritz_client.is_error(currencies_result):
+        for row in currencies_result.get("data") or []:
+            if row.get("crcd") == "USD":
+                today_usd = float(row.get("frcr_amt") or 0)
+                estimated_usd = float(row.get("estm_frcr_amt") or 0)
+                break
+
     return schemas.MeritzSettlementResponse(
-        todayKrw=today,
-        d1Krw=d1,
-        d2Krw=d2,
-        pendingKrw=d2 - today,
-        withdrawableKrw=float(data.get("drng_able_amt") or 0),
+        todayKrw=today_krw,
+        d1Krw=d1_krw,
+        d2Krw=d2_krw,
+        pendingKrw=d2_krw - today_krw,
+        withdrawableKrw=float(deposit_data.get("drng_able_amt") or 0),
+        todayUsd=today_usd,
+        estimatedUsd=estimated_usd,
+        pendingUsd=estimated_usd - today_usd,
     )

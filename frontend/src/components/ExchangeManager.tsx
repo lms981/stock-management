@@ -359,15 +359,30 @@ const ExchangeManager: React.FC = () => {
               {balance ? formatByCurrency(balance.meritz_usd_balance, 'USD') : '-'}
             </span>
           </div>
-          {meritzSettlement && Math.abs(meritzSettlement.pendingKrw) >= 1 && (
-            <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-gray-50 dark:border-gray-800">
-              <span className="text-sm text-gray-500 dark:text-gray-400" title="D+2 예수금 - 당일 예수금. 최근 매도가 있으면 +(받을 돈), 매수가 있으면 -(나갈 돈)">
-                결제 대기(D+2)
-              </span>
-              <span className={`text-sm font-semibold ${meritzSettlement.pendingKrw >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
-                {meritzSettlement.pendingKrw >= 0 ? '+' : '-'}
-                {formatByCurrency(Math.abs(meritzSettlement.pendingKrw), 'KRW')}
-              </span>
+          {meritzSettlement && (Math.abs(meritzSettlement.pendingKrw) >= 1 || Math.abs(meritzSettlement.pendingUsd) >= 0.01) && (
+            <div className="mt-1.5 pt-1.5 border-t border-gray-50 dark:border-gray-800 space-y-1">
+              {Math.abs(meritzSettlement.pendingKrw) >= 1 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-500 dark:text-gray-400" title="D+2 예수금 - 당일 예수금(국내). 최근 매도가 있으면 +(받을 돈), 매수가 있으면 -(나갈 돈)">
+                    결제 대기(국내, D+2)
+                  </span>
+                  <span className={`text-sm font-semibold ${meritzSettlement.pendingKrw >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                    {meritzSettlement.pendingKrw >= 0 ? '+' : '-'}
+                    {formatByCurrency(Math.abs(meritzSettlement.pendingKrw), 'KRW')}
+                  </span>
+                </div>
+              )}
+              {Math.abs(meritzSettlement.pendingUsd) >= 0.01 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-500 dark:text-gray-400" title="추정 외화 예수금 - 외화 예수금(해외). 최근 매도가 있으면 +(받을 돈), 매수가 있으면 -(나갈 돈)">
+                    결제 대기(해외)
+                  </span>
+                  <span className={`text-sm font-semibold ${meritzSettlement.pendingUsd >= 0 ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
+                    {meritzSettlement.pendingUsd >= 0 ? '+' : '-'}
+                    {formatByCurrency(Math.abs(meritzSettlement.pendingUsd), 'USD')}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
