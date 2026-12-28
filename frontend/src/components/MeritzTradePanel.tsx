@@ -7,6 +7,8 @@ import {
   getMeritzOrders,
   getMeritzOverseasOrdersToday,
   getMeritzSellableQuantity,
+  getMeritzBuyingPower,
+  getMeritzSettlement,
   getMeritzCandles,
   getMeritzOrderbook,
   detectMeritzExchange,
@@ -180,6 +182,7 @@ const MeritzTradePanel: React.FC<Props> = ({
   const [orderResult, setOrderResult] = useState<{ orderNo: string } | null>(null);
 
   const [sellableQuantity, setSellableQuantity] = useState<number | null>(null);
+  const [buyableQuantity, setBuyableQuantity] = useState<number | null>(null);
   const [orders, setOrders] = useState<MeritzOrderRow[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
@@ -278,6 +281,37 @@ const MeritzTradePanel: React.FC<Props> = ({
     return () => controller.abort();
   }, [allowSell, side, symbol]);
 
+  // 매수 가능 수량 - 메리츠는 정수 주수만 거래 가능하므로 둘 다 내림(Math.floor) 처리된 정수로 보여준다.
+  // 지정가는 입력한 가격(또는 현재가), 시장가는 현재가를 기준으로 한 추정치.
+  useEffect(() => {
+    if (side !== 'BUY') {
+      setBuyableQuantity(null);
+      return;
+    }
+    const effectivePrice = orderType === 'MARKET' ? lastPrice : Number(price) > 0 ? Number(price) : lastPrice;
+    if (!effectivePrice || effectivePrice <= 0) {
+      setBuyableQuantity(null);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(() => {
+      if (overseas) {
+        getMeritzSettlement()
+          .then(s => active && setBuyableQuantity(Math.floor(s.orderableUsd / effectivePrice)))
+          .catch(() => active && setBuyableQuantity(null));
+      } else {
+        getMeritzBuyingPower(symbol, String(Math.round(effectivePrice)), orderType)
+          .then(res => active && setBuyableQuantity(res.buyableQuantity))
+          .catch(() => active && setBuyableQuantity(null));
+      }
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [side, overseas, orderType, price, lastPrice, symbol]);
+
   const orderSummary = useMemo(() => {
     const parts: string[] = [
       symbol,
@@ -303,6 +337,10 @@ const MeritzTradePanel: React.FC<Props> = ({
     }
     if (side === 'SELL' && sellableQuantity != null && Number(quantity) > sellableQuantity) {
       setOrderError(`최대 ${sellableQuantity.toLocaleString()}주까지만 매도할 수 있습니다.`);
+      return;
+    }
+    if (side === 'BUY' && buyableQuantity != null && Number(quantity) > buyableQuantity) {
+      setOrderError(`최대 ${buyableQuantity.toLocaleString()}주까지만 매수할 수 있습니다.`);
       return;
     }
     setConfirming(true);
@@ -534,6 +572,15 @@ const MeritzTradePanel: React.FC<Props> = ({
                   className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                 >
                   최대 {Math.floor(sellableQuantity).toLocaleString()}주 매도 가능
+                </button>
+              )}
+              {side === 'BUY' && buyableQuantity != null && (
+                <button
+                  type="button"
+                  onClick={() => setQuantity(String(Math.max(buyableQuantity, 0)))}
+                  className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                >
+                  최대 {Math.max(buyableQuantity, 0).toLocaleString()}주 매수 가능{orderType === 'MARKET' ? ' (현재가 기준 추정)' : ''}
                 </button>
               )}
             </div>

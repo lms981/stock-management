@@ -477,6 +477,15 @@ export const getMeritzSellableQuantity = (symbol: string, signal?: AbortSignal) 
     .get<{ symbol: string; sellableQuantity: number }>(`${API_BASE}/meritz/sellable-quantity/${encodeURIComponent(symbol)}`, { signal })
     .then(res => res.data);
 
+// 국내 현금 매수 가능 수량 - 메리츠가 가격·수수료까지 반영해 직접 계산해주는 값 (정수)
+export const getMeritzBuyingPower = (symbol: string, price: string, orderType: 'LIMIT' | 'MARKET', signal?: AbortSignal) =>
+  axios
+    .get<{ symbol: string; buyableQuantity: number }>(`${API_BASE}/meritz/buying-power/${encodeURIComponent(symbol)}`, {
+      params: { price, orderType },
+      signal,
+    })
+    .then(res => res.data);
+
 // ⚠️ 실제 메리츠 계좌에 매수/매도가 나가는 민감한 API. payload는 메리츠 API 필드명을 그대로 받음
 // (국내: iscd/oder_unpr/odqt/oder_cls_code/oder_cond_cls_code/orgl_oder_no/whol_rctf_cncl_yn/exch_kind_code,
 //  해외: ovrs_stck_symb_iscd/ovrs_exch_vndr_idno/oder_cls_code/oder_cond_cls_code/odqt/ovrs_stck_oder_prc).
@@ -625,6 +634,11 @@ export interface SellableQuantity {
 export const getSellableQuantity = (symbol: string, signal?: AbortSignal) =>
   axios
     .get<SellableQuantity>(`${API_BASE}/toss/sellable-quantity/${encodeURIComponent(symbol)}`, { signal })
+    .then(res => res.data);
+
+export const getTossBuyingPower = (currency: 'KRW' | 'USD', signal?: AbortSignal) =>
+  axios
+    .get<{ cashBuyingPower: string }>(`${API_BASE}/toss/buying-power`, { params: { currency }, signal })
     .then(res => res.data);
 
 // 오늘 하루 주식 평가손익(환율 변동 제외, 순수 주가 등락분) - 토스가 계좌 단위로 집계해서 내려줌

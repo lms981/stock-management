@@ -7,6 +7,7 @@ import {
   placeOrder,
   cancelOrder,
   getSellableQuantity,
+  getTossBuyingPower,
   getOrderbook,
   createConditionalOrder,
   getConditionalOrders,
@@ -118,6 +119,8 @@ const StockTradePanel: React.FC<Props> = ({
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
   const [sellableQuantity, setSellableQuantity] = useState<number | null>(null);
+  const [buyableQuantity, setBuyableQuantity] = useState<number | null>(null);
+  const [buyableCash, setBuyableCash] = useState<number | null>(null);
 
   const [orderbook, setOrderbook] = useState<OrderbookResponse | null>(null);
 
@@ -215,6 +218,42 @@ const StockTradePanel: React.FC<Props> = ({
     return () => controller.abort();
   }, [allowSell, side, symbol]);
 
+  // 매수 가능 수량/금액. 국내(KRW)는 거래소 규정상 항상 정수주, 해외(USD)는 소수점 수량 주문이
+  // 가능해 내림 처리하지 않고 소수 넷째자리까지 보여준다. 지정가는 입력한 가격(또는 현재가),
+  // 시장가는 현재가 기준 추정치.
+  useEffect(() => {
+    if (side !== 'BUY') {
+      setBuyableQuantity(null);
+      setBuyableCash(null);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      getTossBuyingPower(currency as 'KRW' | 'USD')
+        .then(res => {
+          if (!active) return;
+          const cash = Number(res.cashBuyingPower);
+          setBuyableCash(cash);
+          const effectivePrice = orderType === 'MARKET' ? lastPrice : Number(price) > 0 ? Number(price) : lastPrice;
+          if (!effectivePrice || effectivePrice <= 0) {
+            setBuyableQuantity(null);
+            return;
+          }
+          const raw = cash / effectivePrice;
+          setBuyableQuantity(currency === 'KRW' ? Math.floor(raw) : Math.floor(raw * 10000) / 10000);
+        })
+        .catch(() => {
+          if (!active) return;
+          setBuyableQuantity(null);
+          setBuyableCash(null);
+        });
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [side, orderType, price, lastPrice, currency]);
+
   const orderSummary = useMemo(() => {
     const parts: string[] = [symbol, side === 'BUY' ? '매수' : '매도', orderType === 'LIMIT' ? '지정가' : '시장가'];
     if (orderMode === 'amount') parts.push(`${amount || '?'} USD`);
@@ -240,6 +279,14 @@ const StockTradePanel: React.FC<Props> = ({
     }
     if (side === 'SELL' && orderMode === 'quantity' && sellableQuantity != null && Number(quantity) > sellableQuantity) {
       setOrderError(`최대 ${sellableQuantity.toLocaleString()}주까지만 매도할 수 있습니다.`);
+      return;
+    }
+    if (side === 'BUY' && orderMode === 'quantity' && buyableQuantity != null && Number(quantity) > buyableQuantity) {
+      setOrderError(`최대 ${buyableQuantity.toLocaleString()}주까지만 매수할 수 있습니다.`);
+      return;
+    }
+    if (side === 'BUY' && orderMode === 'amount' && buyableCash != null && Number(amount) > buyableCash) {
+      setOrderError(`최대 $${buyableCash.toLocaleString()}까지만 매수할 수 있습니다.`);
       return;
     }
     setConfirming(true);
@@ -556,11 +603,29 @@ const StockTradePanel: React.FC<Props> = ({
                         최대 {sellableQuantity.toLocaleString()}주 매도 가능
                       </button>
                     )}
+                    {side === 'BUY' && buyableQuantity != null && (
+                      <button
+                        type="button"
+                        onClick={() => setQuantity(String(Math.max(buyableQuantity, 0)))}
+                        className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                      >
+                        최대 {Math.max(buyableQuantity, 0).toLocaleString()}주 매수 가능{orderType === 'MARKET' ? ' (현재가 기준 추정)' : ''}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div>
                     <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">금액 (USD)</label>
                     <input value={amount} onChange={e => setAmount(e.target.value)} placeholder="100.5" className={inputClass} />
+                    {side === 'BUY' && buyableCash != null && (
+                      <button
+                        type="button"
+                        onClick={() => setAmount(String(buyableCash))}
+                        className="mt-1 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                      >
+                        최대 ${buyableCash.toLocaleString()} 매수 가능
+                      </button>
+                    )}
                   </div>
                 )}
                 {orderType === 'LIMIT' && (

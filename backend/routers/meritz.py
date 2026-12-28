@@ -124,6 +124,26 @@ def read_sellable_quantity(
     return {"symbol": symbol, "sellableQuantity": (asset.meritz_quantity or 0.0) if asset else 0.0}
 
 
+# 국내 현금 매수 가능 수량 조회 (메리츠가 가격·수수료까지 반영해 직접 계산한 값을 그대로 씀).
+# 메리츠는 정수 주수만 거래 가능해 이미 정수로 내려온다. 해외는 종목별 추정 API가 없어
+# /api/v1/exchange/meritz-settlement의 orderableUsd를 가격으로 나눠 프론트에서 직접 계산한다.
+@router.get("/buying-power/{symbol}")
+async def read_buying_power(
+    symbol: str,
+    price: str = Query(...),
+    orderType: str = Query(..., pattern="^(LIMIT|MARKET)$"),
+    current_user: models.User = Depends(auth_service.get_current_user),
+):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    oder_cls_code = "05" if orderType == "MARKET" else "01"
+    oder_unpr = "0" if orderType == "MARKET" else price
+    result = await meritz_client.get_buying_power(symbol, oder_unpr, oder_cls_code=oder_cls_code, manager=manager)
+    if meritz_client.is_error(result):
+        raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "매수 가능 금액을 가져오지 못했습니다."))
+    data = result.get("data") or {}
+    return {"symbol": symbol, "buyableQuantity": int(data.get("cash_oder_able_qty") or 0)}
+
+
 # 해외종목 상장 거래소 자동 감지 - 실제 감지 로직은 meritz_client.detect_overseas_exchange 참고
 # (nl_order_service의 자연어 주문도 이 함수를 그대로 공유해서 씀).
 @router.get("/detect-exchange/{symbol}")

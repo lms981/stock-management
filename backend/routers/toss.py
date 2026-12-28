@@ -15,6 +15,7 @@ from toss_client import (
     get_prices,
     get_rankings,
     get_sellable_quantity,
+    get_buying_power,
     get_holdings,
     get_orderbook,
     create_conditional_order,
@@ -148,6 +149,20 @@ async def read_sellable_quantity(symbol: str, current_user: models.User = Depend
     result = await get_sellable_quantity(account_seq, symbol, manager=manager)
     if result.get("status") == "ERROR":
         raise HTTPException(status_code=502, detail=result.get("message", "매도 가능 수량을 가져오지 못했습니다."))
+    return result.get("result", result)
+
+
+# 매수 가능 금액(현금) 조회 - 최대 매수 수량은 프론트에서 (이 금액 / 가격)으로 계산
+@router.get("/buying-power")
+async def read_buying_power(currency: str = Query(..., pattern="^(KRW|USD)$"), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_toss_manager(current_user)
+    account_seq = await get_primary_account_seq(manager=manager)
+    if not account_seq:
+        raise HTTPException(status_code=400, detail="연동된 토스 계좌를 찾을 수 없습니다.")
+
+    result = await get_buying_power(account_seq, currency, manager=manager)
+    if result.get("status") == "ERROR":
+        raise HTTPException(status_code=502, detail=result.get("message", "매수 가능 금액을 가져오지 못했습니다."))
     return result.get("result", result)
 
 

@@ -70,6 +70,7 @@ const PortfolioHistoryChart: React.FC<Props> = ({ data }) => {
       <svg
         ref={svgRef}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        preserveAspectRatio="none"
         className="w-full h-[220px]"
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHoverIdx(null)}
