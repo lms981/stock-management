@@ -117,7 +117,10 @@ async def _sync_broker_portfolio(db: Session, user_id: int, broker: str, broker_
             db_asset = models.Asset(user_id=user_id, symbol=symbol, name=item.get("name"))
             db.add(db_asset)
             asset_map[symbol] = db_asset
-        elif item.get("name"):
+        elif item.get("name") and (broker == "TOSS" or not db_asset.name):
+            # 토스+메리츠 둘 다 보유 중인 종목(MIXED)은 이름 표기가 서로 달라서(토스는 짧은 이름,
+            # 메리츠는 정식 영문명), 동기화 순서에 따라 이름이 계속 바뀌는 문제가 있었다. 토스 이름을
+            # 기준으로 고정하고, 메리츠는 이름이 아예 없을 때만(메리츠 단독 보유) 채워 넣는다.
             db_asset.name = item["name"]
 
         setattr(db_asset, qty_attr, float(item.get("quantity") or 0))

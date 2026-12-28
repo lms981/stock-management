@@ -35,6 +35,20 @@ def _domestic_daily_change_rate(item: Dict[str, Any]) -> Optional[float]:
         return None
 
 
+def _overseas_daily_change_rate(item: Dict[str, Any]) -> Optional[float]:
+    # 해외 보유종목 응답도 등락률 필드가 따로 없어, 전일대비 등락금액(prdy_vrss_rsfl_crnc_prc, 부호
+    # 포함)과 현재가(psnt_prc)로 전일종가를 역산해 등락률을 근사 계산한다.
+    try:
+        change = float(item.get("prdy_vrss_rsfl_crnc_prc") or 0)
+        last = float(item.get("psnt_prc") or 0)
+        prev_close = last - change
+        if prev_close == 0:
+            return None
+        return change / prev_close * 100
+    except (TypeError, ValueError):
+        return None
+
+
 async def sync_meritz_portfolio(manager: Optional[MeritzTokenManager] = None) -> Dict[str, Any]:
     """메리츠 국내+해외 보유종목을 db_portfolio_service가 기대하는 공통 형태로 정규화해서 반환."""
     domestic_result = await get_holdings(manager=manager)
@@ -76,8 +90,7 @@ async def sync_meritz_portfolio(manager: Optional[MeritzTokenManager] = None) ->
             "average_purchase_price": h.get("avrg_unpr"),
             "last_price": h.get("psnt_prc"),
             "currency": h.get("crcd") or "USD",
-            # 해외 보유종목 응답에는 당일 등락률에 해당하는 필드가 없어 비워둔다 (필요하면 현재가 조회로 보강).
-            "daily_change_rate": None,
+            "daily_change_rate": _overseas_daily_change_rate(h),
             # 상장 거래소 코드 - Trade/My Stocks에서 재매수·매도 시 거래소를 자동으로 맞추는 데 사용.
             "exchange_code": h.get("ovrs_exch_vndr_idno"),
         })

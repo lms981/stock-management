@@ -144,6 +144,17 @@ const normalizeOrderbook = (data: Record<string, unknown>, overseas: boolean): {
   return { asks: build('ask'), bids: build('bid') };
 };
 
+// 국내(oder_cls_code)와 해외(aspr_type_code)가 서로 다른 코드 체계를 쓴다.
+const _DOMESTIC_ORDER_TYPE_LABELS: Record<string, string> = {
+  '01': '지정가', '05': '시장가', '06': '조건부지정가', '12': '최유리지정가', '13': '최우선지정가',
+  '61': '장전시간외', '71': '장후시간외', '81': '시간외단일가',
+};
+const _OVERSEAS_ORDER_TYPE_LABELS: Record<string, string> = {
+  '1': '시장가', '2': '지정가', '4': 'LOO', '5': 'LOC', '6': 'MOO', '7': 'MOC', '8': 'Limit VWAP', '9': 'Limit TW',
+};
+const orderTypeLabel = (code: string, overseas: boolean) =>
+  (overseas ? _OVERSEAS_ORDER_TYPE_LABELS[code] : _DOMESTIC_ORDER_TYPE_LABELS[code]) ?? '-';
+
 const orderStatusLabel = (filled: number, remaining: number) => {
   if (remaining <= 0 && filled > 0) return { label: '체결완료', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
   if (filled > 0 && remaining > 0) return { label: '부분체결', style: 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400' };
@@ -641,6 +652,7 @@ const MeritzTradePanel: React.FC<Props> = ({
                 <tr>
                   <th className="px-2 py-2">날짜</th>
                   <th className="px-2 py-2">방향</th>
+                  <th className="px-2 py-2">유형</th>
                   <th className="px-2 py-2">수량</th>
                   <th className="px-2 py-2">가격</th>
                   <th className="px-2 py-2">체결/미체결</th>
@@ -659,6 +671,7 @@ const MeritzTradePanel: React.FC<Props> = ({
                       <td className={`px-2 py-2 font-medium ${o.side === 'BUY' ? 'text-red-500 dark:text-red-400' : 'text-blue-500 dark:text-blue-400'}`}>
                         {o.side === 'BUY' ? '매수' : '매도'}
                       </td>
+                      <td className="px-2 py-2">{orderTypeLabel(o.orderTypeCode, overseas)}</td>
                       <td className="px-2 py-2">{o.quantity}주</td>
                       <td className="px-2 py-2">{o.price > 0 ? o.price.toLocaleString() : '시장가'}</td>
                       <td className="px-2 py-2">{o.filled}/{o.quantity}</td>

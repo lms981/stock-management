@@ -291,6 +291,8 @@ const TradePage: React.FC = () => {
               {' · '}수량 {nlDraft.quantity != null ? `${nlDraft.quantity}주` : '미정 (직접 입력 필요)'}
               {nlDraft.exchange && ` · ${nlDraft.exchange}`}
               {nlDraft.lastPrice != null && ` · 현재가 ${nlDraft.lastPrice.toLocaleString()} ${nlDraft.currency}`}
+              {nlDraft.orderType === 'MARKET' && nlDraft.lastPrice != null && nlDraft.quantity != null &&
+                ` · 추정 금액 ${formatPrice(nlDraft.lastPrice * nlDraft.quantity, nlDraft.currency || (nlDraft.market === 'US' ? 'USD' : 'KRW'))}`}
             </p>
             {nlDraft.ambiguous && nlDraft.notes && (
               <p className="text-amber-600 dark:text-amber-400 text-xs">⚠ {nlDraft.notes}</p>
@@ -566,6 +568,12 @@ const TradePage: React.FC = () => {
                     {nlConfirmDraft.orderType === 'MARKET' ? '시장가' : `지정가 @ ${nlConfirmDraft.price}`}
                     {nlConfirmDraft.exchange && ` · ${nlConfirmDraft.exchange}`}
                   </p>
+                  {nlConfirmDraft.orderType === 'MARKET' && nlConfirmDraft.lastPrice != null && nlConfirmDraft.quantity != null && (
+                    <p className="text-gray-400 dark:text-gray-500 text-xs">
+                      현재가 기준 추정 금액: {formatPrice(nlConfirmDraft.lastPrice * nlConfirmDraft.quantity, nlConfirmDraft.currency || (nlConfirmDraft.market === 'US' ? 'USD' : 'KRW'))}
+                      {' '}(실제 체결가는 달라질 수 있어요)
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2">
                   <AlertTriangle size={14} className="shrink-0" />
