@@ -1,10 +1,13 @@
 # services/exchange_service.py
+import datetime as dt
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from typing import List, Optional
 import models, schemas
 import toss_client
 import meritz_client
+
+MERITZ_FOREX_IMPORT_START_DATE = "20200101"  # 메리츠 환전 내역 조회 시작 기준일 (계좌 개설일보다 충분히 이른 날짜)
 
 
 # 이 함수를 호출하는 시점엔 auth_service.get_current_user가 이미 실제 유저를 찾았거나 생성해뒀어야 하므로,
@@ -181,3 +184,68 @@ async def get_meritz_settlement(manager: Optional[meritz_client.MeritzTokenManag
         withdrawableUsd=orderable_usd - pending_usd,
         pendingUsd=pending_usd,
     )
+
+
+# 메리츠 환전 내역을 API로 가져와 exchange_histories에 추가한다. 기존 수동 입력 기록과는
+# 절대 비교/매칭하지 않고(토스+메리츠 자금을 섞어 쓴 환전도 있어 1:1로 안 맞을 수 있음),
+# 메리츠 쪽 기록만 external_id 기준으로 중복 없이 별도로 쌓는다.
+# 메리츠 API는 한 번에 최대 30건만 내려주고(tr_cont로 더보기 안내는 되지만 헤더/파라미터로는
+# 다음 페이지를 못 당겨와서), 마지막 건의 날짜를 다음 조회 시작일로 밀어가며 반복 조회한다.
+async def import_meritz_forex_history(db: Session, user_id: int, manager: Optional[meritz_client.MeritzTokenManager] = None) -> schemas.MeritzForexImportResponse:
+    end_date = dt.datetime.utcnow().strftime("%Y%m%d")
+    cursor = MERITZ_FOREX_IMPORT_START_DATE
+
+    rows = []
+    seen_keys = set()
+    for _ in range(50):  # 안전장치: 최대 50페이지(1500건)까지만
+        result = await meritz_client.get_forex_history(cursor, end_date, manager=manager)
+        if meritz_client.is_error(result):
+            raise HTTPException(status_code=502, detail=result.get("rsp_msg") or result.get("message", "메리츠 환전 내역 조회에 실패했습니다."))
+
+        page = result.get("data") or []
+        for row in page:
+            key = (row.get("aplt_date"), row.get("aplt_srno"))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            rows.append(row)
+
+        if len(page) < 30:
+            break
+        cursor = page[-1]["tr_date"]
+
+    existing_ids = {
+        r[0]
+        for r in db.query(models.ExchangeHistory.external_id)
+        .filter(models.ExchangeHistory.user_id == user_id, models.ExchangeHistory.external_id.isnot(None))
+        .all()
+    }
+
+    imported = 0
+    skipped = 0
+    for row in rows:
+        external_id = f"meritz_{row['aplt_date']}_{row['aplt_srno']}"
+        if external_id in existing_ids:
+            skipped += 1
+            continue
+
+        is_buy = row.get("mnec_clcd") == "1"  # 1=매수(원화->외화), 2=매도(외화->원화)
+        krw_amount = float(row["tr_amt"])
+        frcr_amount = float(row["frcr_tr_amt"])
+
+        db.add(models.ExchangeHistory(
+            user_id=user_id,
+            from_currency="KRW" if is_buy else "USD",
+            to_currency="USD" if is_buy else "KRW",
+            from_amount=krw_amount if is_buy else frcr_amount,
+            to_amount=frcr_amount if is_buy else krw_amount,
+            exchange_rate=float(row["aply_exrt"]),
+            created_at=dt.datetime.strptime(row["aplt_date"] + row["aplt_hour"], "%Y%m%d%H%M%S"),
+            source="MERITZ_API",
+            external_id=external_id,
+        ))
+        existing_ids.add(external_id)
+        imported += 1
+
+    db.commit()
+    return schemas.MeritzForexImportResponse(importedCount=imported, skippedCount=skipped)

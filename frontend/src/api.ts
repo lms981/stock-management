@@ -266,6 +266,7 @@ export interface ExchangeHistoryEntry {
   to_amount: number;
   exchange_rate: number;
   created_at: string;
+  source: 'MANUAL' | 'MERITZ_API';
 }
 
 export interface UserBalance {
@@ -329,6 +330,14 @@ export const getMeritzSettlement = () =>
 
 export const getExchangeHistory = () =>
   axios.get<ExchangeHistoryEntry[]>(`${API_BASE}/exchange/history`).then(res => res.data);
+
+export interface MeritzForexImportResult {
+  importedCount: number;
+  skippedCount: number;
+}
+
+export const importMeritzForexHistory = () =>
+  axios.post<MeritzForexImportResult>(`${API_BASE}/exchange/import-meritz-history`).then(res => res.data);
 
 export const deleteExchangeHistory = (id: number) =>
   axios.delete(`${API_BASE}/exchange/history/${id}`);

@@ -165,6 +165,8 @@ class ExchangeHistory(Base):
     to_amount = Column(Float, nullable=False)          # 받은 금액
     exchange_rate = Column(Float, nullable=False)      # 적용 환율
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    source = Column(String(20), nullable=False, default="MANUAL")  # MANUAL, MERITZ_API
+    external_id = Column(String(64), unique=True, nullable=True)   # 메리츠 API로 가져온 건의 중복 수집 방지 키
 
 
 class DividendHistory(Base):

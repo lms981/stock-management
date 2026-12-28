@@ -53,6 +53,12 @@ async def sync_cash_meritz(db: Session = Depends(get_db), current_user: models.U
         raise HTTPException(status_code=400, detail="메리츠 계좌에서 현금 정보를 가져오지 못했습니다.")
     return user
 
+# 메리츠 환전 내역을 API로 가져와 exchange_histories에 추가 (기존 수동 입력 기록과는 매칭/비교하지 않고 별도로 쌓음)
+@router.post("/import-meritz-history", response_model=schemas.MeritzForexImportResponse)
+async def import_meritz_history(db: Session = Depends(get_db), current_user: models.User = Depends(auth_service.get_current_user)):
+    manager = auth_service.get_user_meritz_manager(current_user)
+    return await exchange_service.import_meritz_forex_history(db, user_id=current_user.id, manager=manager)
+
 # 메리츠 국내주식 매도/매수 후 결제(T+2) 대기 중인 금액 - 읽기 전용, 잔액에 반영하지 않고 그냥 보여주기만 함
 @router.get("/meritz-settlement", response_model=schemas.MeritzSettlementResponse)
 async def read_meritz_settlement(current_user: models.User = Depends(auth_service.get_current_user)):

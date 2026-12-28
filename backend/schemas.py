@@ -126,9 +126,15 @@ class ExchangeHistoryResponse(BaseModel):
     to_amount: float
     exchange_rate: float
     created_at: datetime
+    source: str
 
     class Config:
         from_attributes = True
+
+
+class MeritzForexImportResponse(BaseModel):
+    importedCount: int
+    skippedCount: int
 
 # 사용자 잔액 응답 타입
 class UserBalanceResponse(BaseModel):
