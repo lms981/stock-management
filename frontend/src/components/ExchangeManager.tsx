@@ -74,6 +74,10 @@ const ExchangeManager: React.FC = () => {
   const [meritzFxError, setMeritzFxError] = useState<string | null>(null);
   const [meritzFxResult, setMeritzFxResult] = useState<Record<string, unknown> | null>(null);
 
+  // 금액을 안 넣어도 보여줄 "지금 환율" - 위 meritzFxRate는 실제 신청에 쓸 값이라 금액 입력 후
+  // "환율 조회"를 눌러야만 채워지는데, 그거랑 별개로 그냥 참고용으로 항상 보여주기 위한 값
+  const [meritzLiveRate, setMeritzLiveRate] = useState<Record<string, unknown> | null>(null);
+
   const fromCurrency: Currency = direction === 'KRW_TO_USD' ? 'KRW' : 'USD';
   const toCurrency: Currency = direction === 'KRW_TO_USD' ? 'USD' : 'KRW';
 
@@ -129,6 +133,13 @@ const ExchangeManager: React.FC = () => {
       .catch(() => setMeritzSettlement(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 금액 입력/조회 버튼과 무관하게, 방향(매수/매도)만 보고 지금 환율을 바로 보여준다
+  useEffect(() => {
+    getMeritzForexAppliedRate('USD', meritzFxDirection)
+      .then(setMeritzLiveRate)
+      .catch(() => setMeritzLiveRate(null));
+  }, [meritzFxDirection]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -424,6 +435,17 @@ const ExchangeManager: React.FC = () => {
             달러 → 원화 (매도)
           </button>
         </div>
+
+        {meritzLiveRate && (
+          <p className="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500 mb-4">
+            <RefreshCw size={11} />
+            지금 환율 1 USD ={' '}
+            <span className="font-medium text-gray-700 dark:text-gray-300">
+              ₩{Number(meritzFxDirection === '1' ? meritzLiveRate.tltr_aply_byrt : meritzLiveRate.tltr_aply_slrt).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            </span>
+            ({meritzFxDirection === '1' ? '매수' : '매도'} 기준, 참고용 - 실제 신청은 아래 "환율 조회"로 다시 확인)
+          </p>
+        )}
 
         {meritzFxResult ? (
           <div className="p-4 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-xl text-sm text-green-700 dark:text-green-400">
