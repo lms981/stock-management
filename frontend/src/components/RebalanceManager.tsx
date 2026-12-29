@@ -336,10 +336,10 @@ const RebalanceManager: React.FC = () => {
             </label>
           )}
 
-          {settings && !settings.hasSlackWebhook && (
+          {settings && !settings.hasSlackWebhook && !settings.hasDiscordWebhook && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 text-xs">
               <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-              <span>Slack이 연동되어 있지 않으면 알림이 제한될 수 있어요. Settings 메뉴에서 Slack 웹훅을 연동해주세요.</span>
+              <span>Slack 또는 Discord가 연동되어 있지 않으면 알림이 제한될 수 있어요. Settings 메뉴에서 웹훅을 연동해주세요.</span>
             </div>
           )}
 

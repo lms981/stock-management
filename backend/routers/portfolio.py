@@ -199,6 +199,7 @@ def read_daily_summary_settings(db: Session = Depends(get_db), current_user: mod
         enabled=current_user.daily_summary_enabled or False,
         time=current_user.daily_summary_time,
         hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
+        hasDiscordWebhook=bool(current_user.discord_webhook_url_encrypted),
     )
 
 @router.put("/daily-summary-settings", response_model=schemas.DailySummarySettingsResponse)
@@ -217,6 +218,7 @@ def update_daily_summary_settings(
         enabled=current_user.daily_summary_enabled or False,
         time=current_user.daily_summary_time,
         hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
+        hasDiscordWebhook=bool(current_user.discord_webhook_url_encrypted),
     )
 
 

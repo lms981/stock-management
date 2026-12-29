@@ -124,6 +124,11 @@ const SettingsPage: React.FC = () => {
   const [slackError, setSlackError] = useState<string | null>(null);
   const [slackMessage, setSlackMessage] = useState<string | null>(null);
 
+  const [discordWebhookInput, setDiscordWebhookInput] = useState('');
+  const [discordSaving, setDiscordSaving] = useState(false);
+  const [discordError, setDiscordError] = useState<string | null>(null);
+  const [discordMessage, setDiscordMessage] = useState<string | null>(null);
+
   const [pollingMs, setPollingMs] = useState(getPollingIntervalMs());
 
   const [dailySummary, setDailySummary] = useState<DailySummarySettings | null>(null);
@@ -350,6 +355,42 @@ const SettingsPage: React.FC = () => {
       setSlackError(extractErrorMessage(err, '연동 해제에 실패했습니다.'));
     } finally {
       setSlackSaving(false);
+    }
+  };
+
+  const handleSaveDiscord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDiscordError(null);
+    setDiscordMessage(null);
+    if (!discordWebhookInput.trim()) {
+      setDiscordError('Discord 웹훅 URL을 입력해주세요.');
+      return;
+    }
+    setDiscordSaving(true);
+    try {
+      const updated = await updateRebalanceSettings({ discordWebhookUrl: discordWebhookInput.trim() });
+      setRebalanceSettings(updated);
+      setDiscordWebhookInput('');
+      setDiscordMessage('저장했습니다.');
+    } catch (err) {
+      setDiscordError(extractErrorMessage(err, '저장에 실패했습니다.'));
+    } finally {
+      setDiscordSaving(false);
+    }
+  };
+
+  const handleDisconnectDiscord = async () => {
+    setDiscordError(null);
+    setDiscordMessage(null);
+    setDiscordSaving(true);
+    try {
+      const updated = await updateRebalanceSettings({ discordWebhookUrl: '' });
+      setRebalanceSettings(updated);
+      setDiscordMessage('Discord 연동을 해제했습니다.');
+    } catch (err) {
+      setDiscordError(extractErrorMessage(err, '연동 해제에 실패했습니다.'));
+    } finally {
+      setDiscordSaving(false);
     }
   };
 
@@ -731,12 +772,60 @@ const SettingsPage: React.FC = () => {
 
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
         <div className="flex items-center justify-between mb-1">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Discord 알림 연동</h3>
+          {rebalanceSettings && (
+            rebalanceSettings.hasDiscordWebhook ? (
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400">
+                <Bell size={12} /> 연동됨
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                <BellOff size={12} /> 연동 안 됨
+              </span>
+            )
+          )}
+        </div>
+        <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
+          리밸런싱과 자동매수 실행 결과를 Discord로도 받아보세요. Slack과 독립적으로 둘 다 연동해두면 둘 다로 보내드려요.
+        </p>
+        <form onSubmit={handleSaveDiscord} className="flex gap-2">
+          <input
+            value={discordWebhookInput}
+            onChange={e => setDiscordWebhookInput(e.target.value)}
+            type="password"
+            placeholder={rebalanceSettings?.hasDiscordWebhook ? '변경하려면 새 웹훅 URL 입력' : 'https://discord.com/api/webhooks/...'}
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            disabled={discordSaving}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50 whitespace-nowrap"
+          >
+            {discordSaving ? '저장 중...' : '저장'}
+          </button>
+          {rebalanceSettings?.hasDiscordWebhook && (
+            <button
+              type="button"
+              onClick={handleDisconnectDiscord}
+              disabled={discordSaving}
+              className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
+            >
+              연동 해제
+            </button>
+          )}
+        </form>
+        {discordError && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{discordError}</p>}
+        {discordMessage && <p className="mt-3 text-xs text-green-600 dark:text-green-400">{discordMessage}</p>}
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+        <div className="flex items-center justify-between mb-1">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">매일 아침 자산 요약</h3>
           {dailySummary && (
             <button
               type="button"
               onClick={handleToggleDailySummary}
-              disabled={dailySummarySaving || !dailySummary.hasSlackWebhook}
+              disabled={dailySummarySaving || !(dailySummary.hasSlackWebhook || dailySummary.hasDiscordWebhook)}
               className={`px-2 py-1 rounded-md text-xs font-medium transition disabled:opacity-50 ${
                 dailySummary.enabled
                   ? 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'
@@ -748,23 +837,23 @@ const SettingsPage: React.FC = () => {
           )}
         </div>
         <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
-          매일 정해진 시각에 총자산과 어제 대비 증감을 Slack으로 알려드려요. 위 Slack 연동이 먼저 되어 있어야 해요.
+          매일 정해진 시각에 총자산과 어제 대비 증감을 Slack/Discord로 알려드려요. 위 Slack 또는 Discord 연동이 먼저 되어 있어야 해요.
         </p>
-        {dailySummary && !dailySummary.hasSlackWebhook && (
-          <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">Slack 웹훅을 먼저 연동해주세요.</p>
+        {dailySummary && !dailySummary.hasSlackWebhook && !dailySummary.hasDiscordWebhook && (
+          <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">Slack 또는 Discord 웹훅을 먼저 연동해주세요.</p>
         )}
         <div className="flex items-center gap-2">
           <input
             type="time"
             value={dailySummaryTime}
             onChange={e => setDailySummaryTime(e.target.value)}
-            disabled={!dailySummary?.hasSlackWebhook}
+            disabled={!(dailySummary?.hasSlackWebhook || dailySummary?.hasDiscordWebhook)}
             className={`${inputClass} w-auto disabled:opacity-50`}
           />
           <button
             type="button"
             onClick={handleSaveDailySummaryTime}
-            disabled={dailySummarySaving || !dailySummary?.hasSlackWebhook}
+            disabled={dailySummarySaving || !(dailySummary?.hasSlackWebhook || dailySummary?.hasDiscordWebhook)}
             className="px-4 py-2 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition disabled:opacity-50 whitespace-nowrap"
           >
             시각 저장

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 import models
 import security
-from services import auth_service, fx_service, slack_service
+from services import auth_service, fx_service, slack_service, discord_service
 from services.autobuy_service import split_amount, FEE_FREE_THRESHOLD_USD, ORDER_CALL_DELAY_SECONDS
 from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_sellable_quantity
 import meritz_client
@@ -401,5 +401,9 @@ async def execute_plan(
         webhook_url = security.decrypt_value(user.slack_webhook_url_encrypted)
         if webhook_url:
             await slack_service.send_rebalance_notification(webhook_url, mode, trigger, status, plan)
+    if user.discord_webhook_url_encrypted:
+        webhook_url = security.decrypt_value(user.discord_webhook_url_encrypted)
+        if webhook_url:
+            await discord_service.send_rebalance_notification(webhook_url, mode, trigger, status, plan)
 
     return run

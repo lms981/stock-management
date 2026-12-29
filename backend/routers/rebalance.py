@@ -86,6 +86,7 @@ def read_settings(current_user: models.User = Depends(auth_service.get_current_u
         intervalMonths=current_user.rebalance_interval_months or 1,
         splitFeeFree=current_user.rebalance_split_fee_free or False,
         hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
+        hasDiscordWebhook=bool(current_user.discord_webhook_url_encrypted),
     )
 
 
@@ -113,6 +114,10 @@ def update_settings(
         current_user.slack_webhook_url_encrypted = (
             security.encrypt_value(payload.slackWebhookUrl) if payload.slackWebhookUrl else None
         )
+    if payload.discordWebhookUrl is not None:
+        current_user.discord_webhook_url_encrypted = (
+            security.encrypt_value(payload.discordWebhookUrl) if payload.discordWebhookUrl else None
+        )
 
     db.commit()
     db.refresh(current_user)
@@ -125,6 +130,7 @@ def update_settings(
         intervalMonths=current_user.rebalance_interval_months or 1,
         splitFeeFree=current_user.rebalance_split_fee_free or False,
         hasSlackWebhook=bool(current_user.slack_webhook_url_encrypted),
+        hasDiscordWebhook=bool(current_user.discord_webhook_url_encrypted),
     )
 
 

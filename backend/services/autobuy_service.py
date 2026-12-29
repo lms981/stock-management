@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import models
 import security
-from services import auth_service, slack_service
+from services import auth_service, slack_service, discord_service
 from toss_client import TossTokenManager, create_order, get_primary_account_seq, get_us_market_calendar
 import meritz_client
 
@@ -122,10 +122,15 @@ async def _finalize(
     db.commit()
     db.refresh(run)
 
-    if status in ("SUCCESS", "PARTIAL_ERROR") and user.slack_webhook_url_encrypted:
-        webhook_url = security.decrypt_value(user.slack_webhook_url_encrypted)
-        if webhook_url:
-            await slack_service.send_autobuy_notification(webhook_url, plan.symbol, plan.name, status, items)
+    if status in ("SUCCESS", "PARTIAL_ERROR"):
+        if user.slack_webhook_url_encrypted:
+            webhook_url = security.decrypt_value(user.slack_webhook_url_encrypted)
+            if webhook_url:
+                await slack_service.send_autobuy_notification(webhook_url, plan.symbol, plan.name, status, items)
+        if user.discord_webhook_url_encrypted:
+            webhook_url = security.decrypt_value(user.discord_webhook_url_encrypted)
+            if webhook_url:
+                await discord_service.send_autobuy_notification(webhook_url, plan.symbol, plan.name, status, items)
 
     return run
 

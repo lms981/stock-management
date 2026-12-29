@@ -117,6 +117,7 @@ class User(Base):
     rebalance_split_fee_free = Column(Boolean, default=False)    # 해외주식 매수/매도를 9.9달러 이하로 분할해서 수수료 절감
     rebalance_last_run_date = Column(String, nullable=True)      # "YYYY-MM-DD" 마지막 실행일 (주기 계산 기준 + 중복 실행 방지)
     slack_webhook_url_encrypted = Column(String, nullable=True)  # security.encrypt_value 로 암호화
+    discord_webhook_url_encrypted = Column(String, nullable=True)  # security.encrypt_value 로 암호화
 
     # 대시보드 "시장 지수" 위젯에서 나스닥/S&P500 흐름을 가늠하는 대용 ETF (보유 종목의 등락률을 그대로 사용)
     nasdaq_proxy_symbol = Column(String, default="QQQM")

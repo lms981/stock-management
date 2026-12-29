@@ -62,6 +62,7 @@ def run_startup_migrations():
             "rebalance_split_fee_free": "BOOLEAN DEFAULT FALSE",
             "rebalance_last_run_date": "VARCHAR",
             "slack_webhook_url_encrypted": "VARCHAR",
+            "discord_webhook_url_encrypted": "VARCHAR",
             "nasdaq_proxy_symbol": "VARCHAR DEFAULT 'QQQM'",
             "sp500_proxy_symbol": "VARCHAR DEFAULT 'SPYM'",
             "cash_krw_group_id": "INTEGER",
