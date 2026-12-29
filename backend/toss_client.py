@@ -309,7 +309,13 @@ async def get_primary_account_seq(manager: Optional[TossTokenManager] = None) ->
         if cached is not None:
             return cached
 
+        # 배포 직후 콜드스타트 등으로 첫 호출만 일시적으로 실패하는 경우가 있어(토큰 캐시가
+        # 비어있는 상태에서의 네트워크 지연 등), 자동매수 스케줄러처럼 재시도 없이 바로 실패
+        # 처리되는 호출부를 위해 여기서 짧게 한 번 재시도한다.
         accounts_data = await get_accounts(manager=manager)
+        if accounts_data.get("status") == "ERROR":
+            await asyncio.sleep(1)
+            accounts_data = await get_accounts(manager=manager)
         if accounts_data.get("status") == "ERROR":
             return None
         accounts = accounts_data.get("result", [])
